@@ -39,6 +39,12 @@ from govee.crypto import (
     make_hs2_frame,
     parse_hs1_response,
 )
+from govee.dynamic_scene import (
+    CUSTOM_DYNAMIC_SCENE_ID,
+    DynamicStyle,
+    cmd_custom_dynamic_scene,
+)
+from govee.palette import extract_palette_from_image, interpolate_palette
 from govee.protocol import (
     SCENE_CATALOG,
     cmd_black_border_remove,
@@ -238,6 +244,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--delay", type=float, default=1.5, help="Seconds per segment")
 
+    sp = add_device_cmd(
+        "palette",
+        "Upload a custom animated scene or 14-segment gradient from colors or an image",
+    )
+    sp.add_argument(
+        "--colors",
+        help="Comma-separated hex colors, e.g. '#ff1493,#7800ff,#00c8ff'",
+    )
+    sp.add_argument(
+        "--image",
+        help="Path to a local album-art image file (requires pillow)",
+    )
+    sp.add_argument(
+        "--style",
+        choices=[s.value for s in DynamicStyle],
+        default=DynamicStyle.AURORA.value,
+    )
+    sp.add_argument("--speed", type=int, default=50)
+    sp.add_argument("--num-colors", type=int, default=5)
+    sp.add_argument("--scene-id", type=int, default=CUSTOM_DYNAMIC_SCENE_ID)
+
     return p
 
 
@@ -256,6 +283,7 @@ _SUBCOMMANDS = {
     "gradual",
     "memory",
     "identify",
+    "palette",
 }
 
 
@@ -410,6 +438,35 @@ def main() -> None:
         frames = [cmd_gradual(args.state == "on")]
     elif args.cmd == "memory":
         frames = [cmd_power_memory(PowerOnMemory(args.mode))]
+    elif args.cmd == "palette":
+        rgb_list: list[tuple[int, int, int]] = []
+        if args.colors:
+            for token in args.colors.split(","):
+                hx = token.strip().lstrip("#")
+                if len(hx) != 6:
+                    print(f"Invalid hex color: {token!r} (expected #RRGGBB)")
+                    sys.exit(2)
+                rgb_list.append((int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)))
+        elif args.image:
+            raw_img = Path(args.image).read_bytes()
+            rgb_list = extract_palette_from_image(raw_img, num_colors=args.num_colors)
+            print("Extracted palette:", [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in rgb_list])
+        else:
+            print("Provide either --colors '#ff1493,#00c8ff' or --image /path/to/cover.jpg")
+            sys.exit(2)
+
+        style = DynamicStyle(args.style)
+        if style == DynamicStyle.STATIC:
+            seg_colors = interpolate_palette(rgb_list, 14)
+            grouped: dict[tuple[int, int, int], list[int]] = {}
+            for idx, c in enumerate(seg_colors):
+                grouped.setdefault(c, []).append(idx)
+            for c, segs in grouped.items():
+                frames.extend(cmd_color_rgb_frames(*c, segments=segs))
+        else:
+            frames = cmd_custom_dynamic_scene(
+                rgb_list, style=style, speed=args.speed, scene_id=args.scene_id
+            )
 
     asyncio.run(send_frames(args.address, frames, args.listen))
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import timedelta
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -22,9 +22,12 @@ if TYPE_CHECKING:
     from bleak import BleakClient
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 
 from .const import (
     COMMAND_PACING_DELAY,
@@ -37,6 +40,8 @@ from .const import (
     HANDSHAKE_TIMEOUT,
     HEARTBEAT_INTERVAL,
     MAX_RECONNECT_INTERVAL,
+    MEDIA_ART_SPEED_DEFAULT,
+    MEDIA_ART_STYLE_DEFAULT,
     ON_DEMAND_IDLE_TIMEOUT,
     RECONNECT_INTERVAL,
 )
@@ -47,7 +52,13 @@ from .govee.crypto import (
     make_hs2_frame,
     parse_hs1_response,
 )
+from .govee.dynamic_scene import (
+    CUSTOM_DYNAMIC_SCENE_ID,
+    DynamicStyle,
+    cmd_custom_dynamic_scene,
+)
 from .govee.kelvin import clamp_kelvin, kelvin_to_rgb
+from .govee.palette import extract_palette_from_image, interpolate_palette
 from .govee.protocol import (
     NotificationType,
     cmd_all_segments_brightness,
@@ -98,17 +109,38 @@ _LOGGER = logging.getLogger(__name__)
 class GoveeH6097Coordinator:
     """Manages BLE connectivity, session encryption, and state for one H6097."""
 
-    def __init__(self, hass: HomeAssistant, address: str, connection_mode: str) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        address: str,
+        connection_mode: str,
+        *,
+        media_player_entity_id: str | None = None,
+        media_art_style: str = MEDIA_ART_STYLE_DEFAULT,
+        media_art_speed: int = MEDIA_ART_SPEED_DEFAULT,
+        media_art_sync_enabled: bool = False,
+    ) -> None:
         self._hass = hass
         self.address = address
         self.connection_mode = connection_mode
         self.state = GoveeH6097State()
+
+        self.media_player_entity_id: str | None = media_player_entity_id or None
+        try:
+            self.media_art_style: DynamicStyle = DynamicStyle(media_art_style)
+        except ValueError:
+            self.media_art_style = DynamicStyle.AURORA
+        self.media_art_speed: int = max(1, min(100, int(media_art_speed)))
+        self.media_art_sync_enabled: bool = bool(media_art_sync_enabled)
 
         self._client: BleakClient | None = None
         self._session_key: bytes | None = None
         self._listeners: list[Callable[[], None]] = []
 
         self._heartbeat_unsub: Callable[[], None] | None = None
+        self._media_track_unsub: Callable[[], None] | None = None
+        self._media_sync_task: asyncio.Task[None] | None = None
+        self._last_art_signature: str | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
         self._connect_lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
@@ -158,11 +190,15 @@ class GoveeH6097Coordinator:
         self._shutdown = False
         if self.connection_mode == CONNECTION_MODE_PERSISTENT:
             self._hass.async_create_task(self._async_connect())
+        self._refresh_media_art_listener()
 
     async def async_stop(self) -> None:
         self._shutdown = True
         self._cancel_heartbeat()
         self._cancel_od_idle_timer()
+        self._cancel_media_art_listener()
+        if self._media_sync_task and not self._media_sync_task.done():
+            self._media_sync_task.cancel()
         if self._reconnect_task and not self._reconnect_task.done():
             self._reconnect_task.cancel()
         await self._async_disconnect()
@@ -335,6 +371,9 @@ class GoveeH6097Coordinator:
         frames = cmd_scene_frames(scene_id)
         ok = True
         for idx, frame in enumerate(frames):
+            # Give the H6097 a moment after the final 0xA3 packet before 33 05 04
+            if len(frames) > 1 and idx == len(frames) - 1:
+                await asyncio.sleep(0.08)
             label = f"SCENE({scene_id})[{idx + 1}/{len(frames)}]"
             if not await self._send_command(frame, label=label):
                 ok = False
@@ -345,6 +384,219 @@ class GoveeH6097Coordinator:
             self._notify_listeners()
             return True
         return False
+
+    # ── Dynamic album-art / custom palette sync ────────────────────────────────
+
+    async def async_set_dynamic_palette(
+        self,
+        colors: Sequence[tuple[int, int, int]],
+        *,
+        style: DynamicStyle | None = None,
+        speed: int | None = None,
+    ) -> bool:
+        """Apply a custom RGB palette as an animated 0xA3 scene or 14-segment gradient."""
+        if not colors:
+            return False
+        chosen_style = style if style is not None else self.media_art_style
+        chosen_speed = (
+            max(1, min(100, int(speed))) if speed is not None else self.media_art_speed
+        )
+
+        if chosen_style == DynamicStyle.STATIC:
+            seg_colors = interpolate_palette(colors, H6097_NUM_SEGMENTS)
+            grouped: dict[tuple[int, int, int], list[int]] = {}
+            for idx, rgb in enumerate(seg_colors):
+                grouped.setdefault(rgb, []).append(idx)
+            ok = True
+            for rgb, seg_indices in grouped.items():
+                for f_idx, frame in enumerate(
+                    cmd_color_rgb_frames(*rgb, segments=seg_indices)
+                ):
+                    if not await self._send_command(
+                        frame, label=f"ART_STATIC({seg_indices},{rgb})[{f_idx + 1}]"
+                    ):
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if ok:
+                self.state.mode = OperatingMode.COLOR
+                self.state.scene_id = None
+                self.state.rgb = colors[0]
+                self.state.color_temp_kelvin = None
+                for idx, rgb in enumerate(seg_colors):
+                    self.state.segments[idx].rgb = rgb
+                    self.state.segments[idx].color_temp_kelvin = None
+                self._notify_listeners()
+                return True
+            return False
+
+        frames = cmd_custom_dynamic_scene(
+            colors,
+            style=chosen_style,
+            speed=chosen_speed,
+            scene_id=CUSTOM_DYNAMIC_SCENE_ID,
+        )
+        ok = True
+        for idx, frame in enumerate(frames):
+            if len(frames) > 1 and idx == len(frames) - 1:
+                await asyncio.sleep(0.08)
+            label = f"ART_{chosen_style.value.upper()}[{idx + 1}/{len(frames)}]"
+            if not await self._send_command(frame, label=label):
+                ok = False
+                break
+        if ok:
+            self.state.mode = OperatingMode.SCENE
+            self.state.scene_id = CUSTOM_DYNAMIC_SCENE_ID
+            self._notify_listeners()
+            return True
+        return False
+
+    async def async_sync_from_media_player(
+        self,
+        entity_id: str | None = None,
+        *,
+        style: DynamicStyle | None = None,
+        speed: int | None = None,
+        num_colors: int = 5,
+        force: bool = False,
+        power_on_if_off: bool = False,
+    ) -> bool:
+        """Fetch album art from a HA media_player and push a matching palette."""
+        target = entity_id or self.media_player_entity_id
+        if not target:
+            _LOGGER.warning("[%s] Media art sync skipped: no media_player configured", self.address)
+            return False
+
+        mp_state = self._hass.states.get(target)
+        if mp_state is None:
+            _LOGGER.debug("[%s] Media player %s not found", self.address, target)
+            return False
+
+        art_sig = mp_state.attributes.get("entity_picture")
+        if not art_sig:
+            _LOGGER.debug("[%s] Media player %s has no entity_picture", self.address, target)
+            return False
+
+        cache_key = f"{target}|{art_sig}|{(style or self.media_art_style).value}|{speed or self.media_art_speed}|{num_colors}"
+        if not force and cache_key == self._last_art_signature:
+            return True
+
+        if not self.state.is_on:
+            if power_on_if_off:
+                await self.async_set_power(True)
+            else:
+                _LOGGER.debug("[%s] Skipping background media art sync while light is off", self.address)
+                return False
+
+        from homeassistant.components.media_player import async_get_image
+
+        try:
+            image = await async_get_image(self._hass, target)
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.debug("[%s] Failed to fetch image from %s: %s", self.address, target, exc)
+            return False
+
+        if not image or not image.content:
+            return False
+
+        try:
+            colors = await self._hass.async_add_executor_job(
+                extract_palette_from_image, image.content, num_colors
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.warning("[%s] Palette extraction failed for %s: %s", self.address, target, exc)
+            return False
+
+        _LOGGER.debug(
+            "[%s] Extracted %d colors from %s: %s",
+            self.address,
+            len(colors),
+            target,
+            colors,
+        )
+        ok = await self.async_set_dynamic_palette(colors, style=style, speed=speed)
+        if ok:
+            self._last_art_signature = cache_key
+        return ok
+
+    async def async_set_media_art_sync(self, enabled: bool) -> None:
+        self.media_art_sync_enabled = bool(enabled)
+        self._last_art_signature = None
+        self._refresh_media_art_listener()
+        self._notify_listeners()
+
+        if self.media_art_sync_enabled:
+            if not self.media_player_entity_id:
+                _LOGGER.warning(
+                    "[%s] Media art sync enabled, but no media_player is selected in Configure",
+                    self.address,
+                )
+                return
+            mp_state = self._hass.states.get(self.media_player_entity_id)
+            if mp_state and mp_state.state == "playing":
+                self._schedule_media_art_sync(force=True)
+
+    async def async_configure_media_art(
+        self,
+        *,
+        entity_id: str | None,
+        style: str,
+        speed: int,
+    ) -> None:
+        self.media_player_entity_id = entity_id or None
+        try:
+            self.media_art_style = DynamicStyle(style)
+        except ValueError:
+            self.media_art_style = DynamicStyle.AURORA
+        self.media_art_speed = max(1, min(100, int(speed)))
+        self._last_art_signature = None
+        self._refresh_media_art_listener()
+        self._notify_listeners()
+
+        if self.media_art_sync_enabled and self.media_player_entity_id:
+            mp_state = self._hass.states.get(self.media_player_entity_id)
+            if mp_state and mp_state.state == "playing":
+                self._schedule_media_art_sync(force=True)
+
+    def _cancel_media_art_listener(self) -> None:
+        if self._media_track_unsub is not None:
+            self._media_track_unsub()
+            self._media_track_unsub = None
+
+    def _refresh_media_art_listener(self) -> None:
+        self._cancel_media_art_listener()
+        if (
+            not self._shutdown
+            and self.media_art_sync_enabled
+            and self.media_player_entity_id
+        ):
+            self._media_track_unsub = async_track_state_change_event(
+                self._hass,
+                [self.media_player_entity_id],
+                self._on_media_player_event,
+            )
+
+    @callback
+    def _on_media_player_event(self, event: Event) -> None:
+        new_state = event.data.get("new_state")
+        if new_state is None or new_state.state != "playing":
+            return
+        if not new_state.attributes.get("entity_picture"):
+            return
+        self._schedule_media_art_sync(force=False)
+
+    @callback
+    def _schedule_media_art_sync(self, *, force: bool = False) -> None:
+        if self._media_sync_task and not self._media_sync_task.done():
+            self._media_sync_task.cancel()
+
+        async def _run() -> None:
+            # Tiny debounce so rapid metadata/art updates settle into one BLE upload
+            await asyncio.sleep(0.35)
+            await self.async_sync_from_media_player(force=force, power_on_if_off=False)
+
+        self._media_sync_task = self._hass.async_create_task(_run())
 
     async def async_set_video_mode(
         self,

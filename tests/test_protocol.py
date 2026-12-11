@@ -29,7 +29,14 @@ from govee.crypto import (
     safe_encrypt,
     xor_checksum,
 )
+from govee.dynamic_scene import (
+    CUSTOM_DYNAMIC_SCENE_ID,
+    DynamicStyle,
+    build_dynamic_scene_payload,
+    cmd_custom_dynamic_scene,
+)
 from govee.kelvin import MAX_KELVIN, MIN_KELVIN, clamp_kelvin, kelvin_to_rgb
+from govee.palette import interpolate_palette
 from govee.protocol import (
     NotificationType,
     cmd_all_segments_brightness,
@@ -452,6 +459,49 @@ class TestProtocolFrames(unittest.TestCase):
         else:
             with mock.patch("govee.crypto._new_aes_ecb", side_effect=_XorBlockCipher):
                 self._run_crypto_and_notifications()
+
+    def test_custom_dynamic_scene_and_palette(self) -> None:
+        palette = [(255, 20, 147), (120, 0, 255), (0, 200, 255)]
+        for style in (
+            DynamicStyle.AURORA,
+            DynamicStyle.FLOW,
+            DynamicStyle.WAVE,
+            DynamicStyle.BREATHE,
+        ):
+            payload = build_dynamic_scene_payload(palette, style=style, speed=60)
+            # Validate ParamsV2 layer structure matches exact byte length
+            num_layers = payload[0]
+            self.assertEqual(num_layers, 2 if style == DynamicStyle.AURORA else 1)
+            pos = 1
+            for _ in range(num_layers):
+                llen = payload[pos]
+                pos += 1 + llen
+            self.assertEqual(pos, len(payload))
+
+            frames = cmd_custom_dynamic_scene(palette, style=style, speed=60)
+            self.assertGreaterEqual(len(frames), 3)
+            for f in frames:
+                self._assert_valid_frame(f)
+            self.assertEqual(frames[0][0], PROTO_MULTI)
+            self.assertEqual(frames[0][4], MULTI_CMD_SCENE_RGBIC)
+            self.assertEqual(frames[-2][1], 0xFF)
+            self.assertEqual(
+                frames[-1][:5],
+                bytes(
+                    [
+                        0x33,
+                        0x05,
+                        0x04,
+                        CUSTOM_DYNAMIC_SCENE_ID & 0xFF,
+                        (CUSTOM_DYNAMIC_SCENE_ID >> 8) & 0xFF,
+                    ]
+                ),
+            )
+
+        # Static 14-segment palette interpolation
+        spread = interpolate_palette(palette, 14)
+        self.assertEqual(len(spread), 14)
+        self.assertEqual(spread[0], palette[0])
 
 
 if __name__ == "__main__":

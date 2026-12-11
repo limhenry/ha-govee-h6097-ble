@@ -34,10 +34,13 @@
     "step": {
       "init": {
         "title": "Govee H6097 Options",
-        "description": "Configure BLE connection behavior and segment entities.",
+        "description": "Configure BLE connection behavior, segment entities, and optional media-art dynamic scene syncing.",
         "data": {
           "connection_mode": "Connection Mode",
-          "enable_segments": "Expose individual Segment 1–14 light entities"
+          "enable_segments": "Expose individual Segment 1–14 light entities",
+          "media_player": "Media player for album-art sync (optional)",
+          "media_art_style": "Album-art animation style",
+          "media_art_speed": "Album-art animation speed (1–100)"
         }
       }
     }

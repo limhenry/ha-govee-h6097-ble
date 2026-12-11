@@ -16,16 +16,29 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+)
 
 from .const import (
     CONF_CONNECTION_MODE,
     CONF_ENABLE_SEGMENTS,
     CONF_MAC,
+    CONF_MEDIA_ART_SPEED,
+    CONF_MEDIA_ART_STYLE,
+    CONF_MEDIA_PLAYER,
     CONNECTION_MODE_ON_DEMAND,
     CONNECTION_MODE_PERSISTENT,
     DOMAIN,
     ENABLE_SEGMENTS_DEFAULT,
+    MEDIA_ART_SPEED_DEFAULT,
+    MEDIA_ART_STYLE_DEFAULT,
 )
+from .govee.dynamic_scene import DynamicStyle
 from .govee.scanner import friendly_name_from_advertisement, is_govee_device
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +51,14 @@ _RE_MAC = re.compile(
 _CONNECTION_MODE_OPTIONS = {
     CONNECTION_MODE_PERSISTENT: "Persistent (recommended)",
     CONNECTION_MODE_ON_DEMAND: "On-demand (lower radio usage)",
+}
+
+_MEDIA_ART_STYLE_OPTIONS = {
+    DynamicStyle.AURORA.value: "Aurora (dreamy 2-layer blend)",
+    DynamicStyle.FLOW.value: "Flow (smooth clockwise gradient)",
+    DynamicStyle.WAVE.value: "Wave (bouncing color wave)",
+    DynamicStyle.BREATHE.value: "Breathe (gentle fade cycle)",
+    DynamicStyle.STATIC.value: "Static (14-segment gradient)",
 }
 
 
@@ -189,7 +210,13 @@ class GoveeH6097OptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            merged = {**self._config_entry.options, **user_input}
+            if CONF_MEDIA_PLAYER not in user_input or not user_input.get(CONF_MEDIA_PLAYER):
+                merged[CONF_MEDIA_PLAYER] = None
+            merged[CONF_MEDIA_ART_SPEED] = int(
+                merged.get(CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT)
+            )
+            return self.async_create_entry(title="", data=merged)
 
         current_mode = self._config_entry.options.get(
             CONF_CONNECTION_MODE,
@@ -201,17 +228,38 @@ class GoveeH6097OptionsFlow(OptionsFlow):
             CONF_ENABLE_SEGMENTS,
             self._config_entry.data.get(CONF_ENABLE_SEGMENTS, ENABLE_SEGMENTS_DEFAULT),
         )
+        current_media_player = self._config_entry.options.get(CONF_MEDIA_PLAYER)
+        current_art_style = self._config_entry.options.get(
+            CONF_MEDIA_ART_STYLE, MEDIA_ART_STYLE_DEFAULT
+        )
+        current_art_speed = self._config_entry.options.get(
+            CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT
+        )
+
+        schema_dict: dict[Any, Any] = {
+            vol.Required(
+                CONF_CONNECTION_MODE, default=current_mode
+            ): vol.In(_CONNECTION_MODE_OPTIONS),
+            vol.Required(
+                CONF_ENABLE_SEGMENTS, default=current_segments
+            ): bool,
+            vol.Optional(
+                CONF_MEDIA_PLAYER,
+                description={"suggested_value": current_media_player},
+            ): EntitySelector(EntitySelectorConfig(domain="media_player")),
+            vol.Required(
+                CONF_MEDIA_ART_STYLE, default=current_art_style
+            ): vol.In(_MEDIA_ART_STYLE_OPTIONS),
+            vol.Required(
+                CONF_MEDIA_ART_SPEED, default=current_art_speed
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=1, max=100, step=1, mode=NumberSelectorMode.SLIDER
+                )
+            ),
+        }
 
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_CONNECTION_MODE, default=current_mode
-                    ): vol.In(_CONNECTION_MODE_OPTIONS),
-                    vol.Required(
-                        CONF_ENABLE_SEGMENTS, default=current_segments
-                    ): bool,
-                }
-            ),
+            data_schema=vol.Schema(schema_dict),
         )

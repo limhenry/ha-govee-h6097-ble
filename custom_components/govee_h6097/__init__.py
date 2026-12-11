@@ -15,16 +15,25 @@ from .const import (
     CONF_CONNECTION_MODE,
     CONF_ENABLE_SEGMENTS,
     CONF_MAC,
+    CONF_MEDIA_ART_SPEED,
+    CONF_MEDIA_ART_STYLE,
+    CONF_MEDIA_ART_SYNC,
+    CONF_MEDIA_PLAYER,
     CONNECTION_MODE_DEFAULT,
     DOMAIN,
     ENABLE_SEGMENTS_DEFAULT,
     H6097_MAX_KELVIN,
     H6097_MIN_KELVIN,
     H6097_NUM_SEGMENTS,
+    MEDIA_ART_SPEED_DEFAULT,
+    MEDIA_ART_STYLE_DEFAULT,
+    MEDIA_ART_SYNC_DEFAULT,
     PLATFORMS,
     SERVICE_SET_SEGMENTS,
+    SERVICE_SYNC_MEDIA_ART,
 )
 from .coordinator import GoveeH6097Coordinator
+from .govee.dynamic_scene import DynamicStyle
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +56,21 @@ SERVICE_SET_SEGMENTS_SCHEMA = vol.Schema(
     }
 )
 
+SERVICE_SYNC_MEDIA_ART_SCHEMA = vol.Schema(
+    {
+        vol.Optional("device_id"): cv.string,
+        vol.Optional("media_player"): cv.entity_id,
+        vol.Optional("colors"): [
+            vol.ExactSequence((vol.Coerce(int), vol.Coerce(int), vol.Coerce(int)))
+        ],
+        vol.Optional("style"): vol.In([s.value for s in DynamicStyle]),
+        vol.Optional("speed"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+        vol.Optional("num_colors", default=5): vol.All(
+            vol.Coerce(int), vol.Range(min=2, max=8)
+        ),
+    }
+)
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Govee H6097 from a config entry."""
@@ -60,6 +84,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass=hass,
         address=address,
         connection_mode=connection_mode,
+        media_player_entity_id=entry.options.get(CONF_MEDIA_PLAYER),
+        media_art_style=entry.options.get(CONF_MEDIA_ART_STYLE, MEDIA_ART_STYLE_DEFAULT),
+        media_art_speed=entry.options.get(CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT),
+        media_art_sync_enabled=entry.options.get(
+            CONF_MEDIA_ART_SYNC, MEDIA_ART_SYNC_DEFAULT
+        ),
     )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
@@ -84,6 +114,12 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     if new_mode and new_mode != coordinator.connection_mode:
         await coordinator.async_set_connection_mode(new_mode)
 
+    await coordinator.async_configure_media_art(
+        entity_id=entry.options.get(CONF_MEDIA_PLAYER),
+        style=entry.options.get(CONF_MEDIA_ART_STYLE, MEDIA_ART_STYLE_DEFAULT),
+        speed=entry.options.get(CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT),
+    )
+
     # If enable_segments option changed, reload entry to add/remove segment entities
     prev_seg = entry.data.get(CONF_ENABLE_SEGMENTS, ENABLE_SEGMENTS_DEFAULT)
     new_seg = entry.options.get(CONF_ENABLE_SEGMENTS, prev_seg)
@@ -101,6 +137,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_stop()
         if not hass.data[DOMAIN]:
             hass.services.async_remove(DOMAIN, SERVICE_SET_SEGMENTS)
+            hass.services.async_remove(DOMAIN, SERVICE_SYNC_MEDIA_ART)
     return unload_ok
 
 
@@ -150,4 +187,38 @@ def _async_register_services(hass: HomeAssistant) -> None:
         SERVICE_SET_SEGMENTS,
         _handle_set_segments,
         schema=SERVICE_SET_SEGMENTS_SCHEMA,
+    )
+
+    async def _handle_sync_media_art(call: ServiceCall) -> None:
+        data: dict[str, Any] = call.data
+        targets = _resolve_coordinators(hass, data.get("device_id"))
+        style = DynamicStyle(data["style"]) if "style" in data else None
+        speed = data.get("speed")
+        custom_colors = data.get("colors")
+        media_player = data.get("media_player")
+        num_colors = int(data.get("num_colors", 5))
+
+        for coord in targets:
+            if custom_colors:
+                if not coord.state.is_on:
+                    await coord.async_set_power(True)
+                rgb_list = [(int(c[0]), int(c[1]), int(c[2])) for c in custom_colors]
+                await coord.async_set_dynamic_palette(
+                    rgb_list, style=style, speed=speed
+                )
+            else:
+                await coord.async_sync_from_media_player(
+                    media_player,
+                    style=style,
+                    speed=speed,
+                    num_colors=num_colors,
+                    force=True,
+                    power_on_if_off=True,
+                )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SYNC_MEDIA_ART,
+        _handle_sync_media_art,
+        schema=SERVICE_SYNC_MEDIA_ART_SCHEMA,
     )

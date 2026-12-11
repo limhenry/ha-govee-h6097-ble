@@ -122,6 +122,17 @@ python3 tools/h6097_cli.py scene <ADDR> 2164
 python3 tools/h6097_cli.py scene <ADDR> 0 --no-upload
 ```
 
+### `palette` — Upload a custom animated dynamic scene (or 14-segment gradient)
+Creates a custom `ParamsV2` RGBIC dynamic scene from hex colors or a local album-art image file (uses Pillow).
+```bash
+# Custom hex colors with Aurora / Flow / Wave / Breathe / Static style
+python3 tools/h6097_cli.py palette <ADDR> --colors "#ff1493,#7800ff,#00c8ff" --style aurora --speed 50
+python3 tools/h6097_cli.py palette <ADDR> --colors "#ff5000,#ffcc00,#ff0066" --style flow --speed 60
+
+# Extract palette from a local album cover image (pip install pillow)
+python3 tools/h6097_cli.py palette <ADDR> --image cover.jpg --style aurora --speed 50
+```
+
 ### `video` — Activate camera Video Mode & optional parameters
 ```bash
 # Movie mode (smoother transitions), Part (per-zone matching)

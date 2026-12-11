@@ -41,3 +41,70 @@ set_segments:
           min: 0
           max: 100
           unit_of_measurement: "%"
+
+sync_media_art:
+  name: Sync colors from media art or custom palette
+  description: >-
+    Extract vibrant colors from a Home Assistant media_player's current album art
+    (or use a custom list of RGB colors) and push an animated ParamsV2 dynamic scene
+    or static 14-segment gradient to your Govee H6097.
+  fields:
+    device_id:
+      name: Device
+      description: Target H6097 device (optional; defaults to all configured H6097 devices).
+      selector:
+        device:
+          integration: govee_h6097
+    media_player:
+      name: Media player
+      description: >-
+        Source media_player entity to read artwork from (e.g., media_player.living_room_display).
+        Optional if already configured in the integration options or if `colors` is provided.
+      example: media_player.living_room_display
+      selector:
+        entity:
+          domain: media_player
+    colors:
+      name: Custom RGB palette
+      description: >-
+        Optional explicit list of 2–8 RGB tuples (e.g. [[255, 20, 147], [0, 200, 255]]).
+        Overrides media_player artwork extraction when provided.
+      example:
+        - [255, 20, 147]
+        - [120, 0, 255]
+        - [0, 200, 255]
+      selector:
+        object:
+    style:
+      name: Animation style
+      description: Dynamic scene animation style or static 14-segment gradient.
+      example: aurora
+      selector:
+        select:
+          options:
+            - label: Aurora (dreamy 2-layer blend)
+              value: aurora
+            - label: Flow (smooth clockwise gradient)
+              value: flow
+            - label: Wave (bouncing color wave)
+              value: wave
+            - label: Breathe (gentle fade cycle)
+              value: breathe
+            - label: Static (14-segment gradient)
+              value: static
+    speed:
+      name: Animation speed
+      description: Animation speed (1–100) for dynamic styles.
+      example: 50
+      selector:
+        number:
+          min: 1
+          max: 100
+    num_colors:
+      name: Palette size
+      description: Number of dominant vibrant colors to extract from artwork (2–8).
+      example: 5
+      selector:
+        number:
+          min: 2
+          max: 8

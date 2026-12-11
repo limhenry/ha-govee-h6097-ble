@@ -22,6 +22,7 @@ Full local-push Bluetooth LE control for the **Govee TV Backlight 3 Lite (H6097)
 | `number` | `number.<name>_video_brightness_left/top/right/bottom` | Per-side relative brightness (`1–100%`) |
 | `number` | `number.<name>_music_sensitivity` | Music mic sensitivity (`0–99%`) |
 | `switch` | `switch.<name>_persistent_connection` | Toggle Persistent vs. On-Demand BLE mode at runtime |
+| `switch` | `switch.<name>_media_art_sync` | Auto-sync album-art colors from your configured `media_player` into animated `0xA3` dynamic scenes on every track change |
 | `switch` | `switch.<name>_smooth_color_transition` | Gradual/smooth color transition (`0xA3`) |
 | `switch` | `switch.<name>_video_sound_effects` | Video sound effects toggle |
 | `switch` | `switch.<name>_black_border_removal` | Letterbox black border removal |
@@ -39,6 +40,18 @@ data:
   segments: [1, 2, 3, 4, 5]
   rgb_color: [255, 40, 0]
   brightness_pct: 80
+```
+
+### Dynamic Album-Art / Custom Palette Sync (`govee_h6097.sync_media_art`)
+
+Select your `media_player` (e.g. `media_player.living_room_display`) and preferred animation style (`Aurora`, `Flow`, `Wave`, `Breathe`, or `Static`) in **Settings → Devices & Services → Govee H6097 → Configure**, then toggle **`Media art sync`** ON for automatic track-change syncing — or trigger it on demand:
+
+```yaml
+action: govee_h6097.sync_media_art
+data:
+  media_player: media_player.living_room_display
+  style: aurora
+  speed: 50
 ```
 
 ---
