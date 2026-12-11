@@ -1,0 +1,43 @@
+set_segments:
+  name: Set segment colors and brightness
+  description: >-
+    Update one or more segments (1–14) on a Govee H6097 TV Backlight in a single
+    service call.
+  fields:
+    device_id:
+      name: Device
+      description: Target H6097 device (optional; defaults to all configured H6097 devices).
+      selector:
+        device:
+          integration: govee_h6097
+    segments:
+      name: Segments
+      description: List of 1-based segment numbers (1 through 14).
+      required: true
+      example: [1, 2, 3, 4]
+      selector:
+        object:
+    rgb_color:
+      name: RGB color
+      description: RGB color tuple [R, G, B] (0–255).
+      example: [255, 64, 0]
+      selector:
+        color_rgb:
+    color_temp_kelvin:
+      name: Color temperature (Kelvin)
+      description: Color temperature in Kelvin (2000–9000). Ignored if rgb_color is set.
+      example: 3000
+      selector:
+        color_temp:
+          unit: kelvin
+          min: 2000
+          max: 9000
+    brightness_pct:
+      name: Segment brightness (%)
+      description: Relative brightness for the selected segments (0–100; 0 turns them off).
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"

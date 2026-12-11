@@ -1,0 +1,18 @@
+{
+  "domain": "govee_h6097",
+  "name": "Govee TV Backlight 3 Lite (H6097)",
+  "bluetooth": [
+    {"local_name": "GVH6097*"},
+    {"local_name": "Govee_H6097*"},
+    {"local_name": "ihoment_H6097*"},
+    {"service_uuid": "00010203-0405-0607-0809-0a0b0c0d1910"}
+  ],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["bluetooth"],
+  "documentation": "https://github.com/limhenry/ha-govee-h6097-ble",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "requirements": ["bleak-retry-connector>=3.6.0", "pycryptodome>=3.19.0"],
+  "version": "1.0.0"
+}

@@ -1,0 +1,166 @@
+"""Switch platform for Govee TV Backlight 3 Lite (H6097)."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_NAME, EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .const import (
+    CONF_CONNECTION_MODE,
+    CONF_MAC,
+    CONNECTION_MODE_ON_DEMAND,
+    CONNECTION_MODE_PERSISTENT,
+    DOMAIN,
+)
+from .coordinator import GoveeH6097Coordinator
+from .entity import GoveeH6097Entity
+from .govee.state import GoveeH6097State
+
+
+@dataclass(frozen=True, kw_only=True)
+class GoveeH6097SwitchDescription(SwitchEntityDescription):
+    """Describes a boolean feature toggle on the H6097."""
+
+    value_fn: Callable[[GoveeH6097State], bool]
+    set_fn: Callable[[GoveeH6097Coordinator, bool], Awaitable[bool]]
+
+
+SWITCH_DESCRIPTIONS: tuple[GoveeH6097SwitchDescription, ...] = (
+    GoveeH6097SwitchDescription(
+        key="gradual_transition",
+        name="Smooth color transition",
+        icon="mdi:gradient-horizontal",
+        entity_category=EntityCategory.CONFIG,
+        value_fn=lambda s: s.gradual_transition,
+        set_fn=lambda c, v: c.async_set_gradual(v),
+    ),
+    GoveeH6097SwitchDescription(
+        key="video_sound_effects",
+        name="Video sound effects",
+        icon="mdi:surround-sound",
+        value_fn=lambda s: s.video.sound_effects,
+        set_fn=lambda c, v: c.async_set_video_mode(sound_effects=v),
+    ),
+    GoveeH6097SwitchDescription(
+        key="black_border_remove",
+        name="Black border removal",
+        icon="mdi:crop-free",
+        entity_category=EntityCategory.CONFIG,
+        value_fn=lambda s: s.video.black_border_remove,
+        set_fn=lambda c, v: c.async_set_black_border_remove(v),
+    ),
+    GoveeH6097SwitchDescription(
+        key="blank_screen_detect",
+        name="Blank screen detection",
+        icon="mdi:television-off",
+        entity_category=EntityCategory.CONFIG,
+        value_fn=lambda s: s.video.blank_screen.enabled,
+        set_fn=lambda c, v: c.async_set_blank_screen_detect(v),
+    ),
+    GoveeH6097SwitchDescription(
+        key="music_auto_color",
+        name="Music auto color",
+        icon="mdi:auto-fix",
+        entity_category=EntityCategory.CONFIG,
+        value_fn=lambda s: s.music.auto_color,
+        set_fn=lambda c, v: c.async_set_music_mode(auto_color=v),
+    ),
+    GoveeH6097SwitchDescription(
+        key="music_dynamic_rhythm",
+        name="Music dynamic rhythm",
+        icon="mdi:pulse",
+        entity_category=EntityCategory.CONFIG,
+        value_fn=lambda s: s.music.dynamic,
+        set_fn=lambda c, v: c.async_set_music_mode(dynamic=v),
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    coordinator: GoveeH6097Coordinator = hass.data[DOMAIN][entry.entry_id]
+    name: str = entry.data.get(CONF_NAME, "Govee H6097")
+
+    entities: list[SwitchEntity] = [
+        GoveeH6097ConnectionModeSwitch(coordinator, entry, name),
+        *(
+            GoveeH6097FeatureSwitch(coordinator, entry, name, desc)
+            for desc in SWITCH_DESCRIPTIONS
+        ),
+    ]
+    async_add_entities(entities)
+
+
+class GoveeH6097ConnectionModeSwitch(GoveeH6097Entity, SwitchEntity):
+    """Runtime toggle between persistent and on-demand BLE connection mode."""
+
+    _attr_icon = "mdi:bluetooth-connect"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        coordinator: GoveeH6097Coordinator,
+        entry: ConfigEntry,
+        friendly_name: str,
+    ) -> None:
+        super().__init__(coordinator, entry, friendly_name)
+        self._attr_unique_id = f"{entry.data[CONF_MAC]}_persistent_connection"
+        self._attr_name = "Persistent connection"
+
+    @property
+    def available(self) -> bool:
+        # Always allow toggling connection mode even if currently disconnected
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return self._coordinator.connection_mode == CONNECTION_MODE_PERSISTENT
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set_mode(CONNECTION_MODE_PERSISTENT)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set_mode(CONNECTION_MODE_ON_DEMAND)
+
+    async def _set_mode(self, mode: str) -> None:
+        await self._coordinator.async_set_connection_mode(mode)
+        new_options = {**self._entry.options, CONF_CONNECTION_MODE: mode}
+        self.hass.config_entries.async_update_entry(self._entry, options=new_options)
+        self.async_write_ha_state()
+
+
+class GoveeH6097FeatureSwitch(GoveeH6097Entity, SwitchEntity):
+    """Generic switch entity backed by GoveeH6097SwitchDescription."""
+
+    entity_description: GoveeH6097SwitchDescription
+
+    def __init__(
+        self,
+        coordinator: GoveeH6097Coordinator,
+        entry: ConfigEntry,
+        friendly_name: str,
+        description: GoveeH6097SwitchDescription,
+    ) -> None:
+        super().__init__(coordinator, entry, friendly_name)
+        self.entity_description = description
+        self._attr_unique_id = f"{entry.data[CONF_MAC]}_{description.key}"
+
+    @property
+    def is_on(self) -> bool:
+        return self.entity_description.value_fn(self._coordinator.state)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.entity_description.set_fn(self._coordinator, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.entity_description.set_fn(self._coordinator, False)

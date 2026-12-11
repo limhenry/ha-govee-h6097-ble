@@ -1,0 +1,51 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Govee H6097",
+        "description": "Select a discovered Govee H6097 TV Backlight or enter its BLE address manually.",
+        "data": {
+          "mac": "BLE Address",
+          "name": "Display Name",
+          "connection_mode": "Connection Mode",
+          "enable_segments": "Expose individual Segment 1–14 light entities"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Confirm Govee H6097",
+        "description": "Found **{name}** ({address}). Assign a display name and choose your preferences.",
+        "data": {
+          "name": "Display Name",
+          "connection_mode": "Connection Mode",
+          "enable_segments": "Expose individual Segment 1–14 light entities"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This device is already configured.",
+      "not_govee_device": "The discovered device does not appear to be a Govee light.",
+      "device_address_unavailable": "Device address lost during setup. Please try again."
+    },
+    "error": {
+      "invalid_address": "Invalid BLE address. Use AA:BB:CC:DD:EE:FF or a CoreBluetooth UUID."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Govee H6097 Options",
+        "description": "Configure BLE connection behavior and segment entities.",
+        "data": {
+          "connection_mode": "Connection Mode",
+          "enable_segments": "Expose individual Segment 1–14 light entities"
+        }
+      }
+    }
+  },
+  "issues": {
+    "device_unreachable": {
+      "title": "Govee H6097 unreachable",
+      "description": "**{address}** has been unreachable for an extended period. Verify the light is powered on and within Bluetooth range of your Home Assistant host."
+    }
+  }
+}
