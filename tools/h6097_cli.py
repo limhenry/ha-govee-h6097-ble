@@ -45,7 +45,9 @@ from govee.protocol import (
     cmd_black_screen,
     cmd_brightness,
     cmd_color_rgb,
+    cmd_color_rgb_frames,
     cmd_color_temp,
+    cmd_color_temp_frames,
     cmd_gradual,
     cmd_music_mode,
     cmd_power,
@@ -356,9 +358,9 @@ def main() -> None:
     elif args.cmd == "brightness":
         frames = [cmd_brightness(args.level)]
     elif args.cmd == "rgb":
-        frames = [cmd_color_rgb(args.r, args.g, args.b, _parse_segments(args.segments))]
+        frames = cmd_color_rgb_frames(args.r, args.g, args.b, _parse_segments(args.segments))
     elif args.cmd == "kelvin":
-        frames = [cmd_color_temp(args.kelvin, _parse_segments(args.segments))]
+        frames = cmd_color_temp_frames(args.kelvin, _parse_segments(args.segments))
     elif args.cmd == "seg-brightness":
         frames = [cmd_segment_brightness(args.level, _parse_segments(args.segments))]
     elif args.cmd == "scene":

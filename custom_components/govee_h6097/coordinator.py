@@ -55,7 +55,9 @@ from .govee.protocol import (
     cmd_black_screen,
     cmd_brightness,
     cmd_color_rgb,
+    cmd_color_rgb_frames,
     cmd_color_temp,
+    cmd_color_temp_frames,
     cmd_gradual,
     cmd_keepalive,
     cmd_music_mode,
@@ -200,7 +202,13 @@ class GoveeH6097Coordinator:
 
     async def async_set_rgb(self, r: int, g: int, b: int) -> bool:
         rgb = (max(0, min(255, int(r))), max(0, min(255, int(g))), max(0, min(255, int(b))))
-        if await self._send_command(cmd_color_rgb(*rgb), label=f"RGB{rgb}"):
+        frames = cmd_color_rgb_frames(*rgb)
+        ok = True
+        for idx, frame in enumerate(frames):
+            if not await self._send_command(frame, label=f"RGB{rgb}[{idx + 1}/{len(frames)}]"):
+                ok = False
+                break
+        if ok:
             self.state.mode = OperatingMode.COLOR
             self.state.rgb = rgb
             self.state.color_temp_kelvin = None
@@ -215,7 +223,13 @@ class GoveeH6097Coordinator:
     async def async_set_color_temp(self, kelvin: int) -> bool:
         k = clamp_kelvin(kelvin)
         approx_rgb = kelvin_to_rgb(k)
-        if await self._send_command(cmd_color_temp(k), label=f"KELVIN({k})"):
+        frames = cmd_color_temp_frames(k)
+        ok = True
+        for idx, frame in enumerate(frames):
+            if not await self._send_command(frame, label=f"KELVIN({k})[{idx + 1}/{len(frames)}]"):
+                ok = False
+                break
+        if ok:
             self.state.mode = OperatingMode.COLOR
             self.state.color_temp_kelvin = k
             self.state.rgb = approx_rgb
@@ -238,10 +252,15 @@ class GoveeH6097Coordinator:
         if not seg_list:
             return False
         rgb = (max(0, min(255, int(r))), max(0, min(255, int(g))), max(0, min(255, int(b))))
-        if await self._send_command(
-            cmd_color_rgb(*rgb, segments=seg_list),
-            label=f"SEG_RGB({seg_list},{rgb})",
-        ):
+        frames = cmd_color_rgb_frames(*rgb, segments=seg_list)
+        ok = True
+        for idx, frame in enumerate(frames):
+            if not await self._send_command(
+                frame, label=f"SEG_RGB({seg_list},{rgb})[{idx + 1}/{len(frames)}]"
+            ):
+                ok = False
+                break
+        if ok:
             self.state.mode = OperatingMode.COLOR
             self.state.scene_id = None
             for idx in seg_list:
@@ -261,10 +280,15 @@ class GoveeH6097Coordinator:
             return False
         k = clamp_kelvin(kelvin)
         approx_rgb = kelvin_to_rgb(k)
-        if await self._send_command(
-            cmd_color_temp(k, segments=seg_list),
-            label=f"SEG_KELVIN({seg_list},{k})",
-        ):
+        frames = cmd_color_temp_frames(k, segments=seg_list)
+        ok = True
+        for idx, frame in enumerate(frames):
+            if not await self._send_command(
+                frame, label=f"SEG_KELVIN({seg_list},{k})[{idx + 1}/{len(frames)}]"
+            ):
+                ok = False
+                break
+        if ok:
             self.state.mode = OperatingMode.COLOR
             self.state.scene_id = None
             for idx in seg_list:

@@ -37,7 +37,9 @@ from govee.protocol import (
     cmd_black_screen,
     cmd_brightness,
     cmd_color_rgb,
+    cmd_color_rgb_frames,
     cmd_color_temp,
+    cmd_color_temp_frames,
     cmd_gradual,
     cmd_keepalive,
     cmd_music_mode,
@@ -203,6 +205,20 @@ class TestProtocolFrames(unittest.TestCase):
             fk[:14],
             bytes([0x33, 0x05, 0x15, 0x01, 0xFF, 0xFF, 0xFF, 0x0B, 0xB8, 255, 185, 105, 0xFF, 0x3F]),
         )
+
+        # Full-strip Color V2 auto-splits 0xFF 0x3F into 0-6 (7f 00) + 7-13 (80 3f)
+        rgb_full = cmd_color_rgb_frames(0, 255, 0)
+        self.assertEqual(len(rgb_full), 2)
+        self.assertEqual(rgb_full[0][12:14], bytes([0x7F, 0x00]))
+        self.assertEqual(rgb_full[1][12:14], bytes([0x80, 0x3F]))
+        rgb_part = cmd_color_rgb_frames(0, 255, 0, segments=[0, 1])
+        self.assertEqual(len(rgb_part), 1)
+        self.assertEqual(rgb_part[0][12:14], bytes([0x03, 0x00]))
+
+        k_full = cmd_color_temp_frames(2700)
+        self.assertEqual(len(k_full), 2)
+        self.assertEqual(k_full[0][12:14], bytes([0x7F, 0x00]))
+        self.assertEqual(k_full[1][12:14], bytes([0x80, 0x3F]))
 
         # Segment relative brightness (Bytes.E)
         fb = cmd_segment_brightness(60, segments=[0, 1, 2])

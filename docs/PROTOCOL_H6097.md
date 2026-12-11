@@ -83,7 +83,7 @@ Derived from `com.govee.base2light.pact.newdetail.config.fuc.color.Config` (`ver
    ```text
    33 05 15 01 [R] [G] [B] 00 00 00 00 00 [mask_lo] [mask_hi] 00 00 00 00 00 [xor]
    ```
-   *(Whole strip uses `mask_lo=0xFF, mask_hi=0x3F`. Note: querying `AA 05 01` while in Color V2 mode returns `AA 05 15 01 00 00 00 ...`, indicating Color V2 mode without packing per-segment RGB into the summary frame.)*
+   *(Note: Live H6097 firmware ignores a single `0x15 0x01` packet when all 14 bits `0xFF, 0x3F` are set, even though it ACKs `33 05 00`. Whole-strip RGB and Kelvin writes therefore split cleanly into two frames: segments `0–6` (`7F 00`) + segments `7–13` (`80 3F`). Querying `AA 05 01` while in Color V2 mode returns `AA 05 15 01 00 00 00 ...`.)*
 
 2. **Color Temperature / Kelvin (Whole Strip or Selected Segments)** (`Bytes.A` / `Bytes.p`, `colorTemType = 1`):
    ```text

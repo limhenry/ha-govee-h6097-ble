@@ -214,6 +214,46 @@ def cmd_color_temp(
     return make_govee_frame(PROTO_WRITE, CMD_MODE, payload)
 
 
+def _split_all_segments_if_needed(
+    segments: Iterable[int] | None,
+) -> list[Iterable[int]]:
+    """Split all-14-segment (0x3FFF) Color V2 writes into two halves.
+
+    Live H6097 hardware testing confirmed that 0x33 0x05 0x15 0x01 works for
+    any partial segment mask (e.g. 0-6, 7-13, 0-7, 0-12) but silently ignores
+    a single packet with all 14 bits set (0xFF 0x3F). Splitting into 0-6 and
+    7-13 (0x7F 0x00 + 0x80 0x3F) updates the entire strip reliably.
+    """
+    mask = encode_segment_mask(segments)
+    if mask == b"\xff\x3f":
+        return [range(0, 7), range(7, NUM_SEGMENTS)]
+    return [range(NUM_SEGMENTS) if segments is None else list(segments)]
+
+
+def cmd_color_rgb_frames(
+    r: int,
+    g: int,
+    b: int,
+    segments: Iterable[int] | None = None,
+) -> list[bytes]:
+    """Build Color V2 RGB frame(s), auto-splitting full-strip (0x3FFF) writes."""
+    return [
+        cmd_color_rgb(r, g, b, seg_chunk)
+        for seg_chunk in _split_all_segments_if_needed(segments)
+    ]
+
+
+def cmd_color_temp_frames(
+    kelvin: int,
+    segments: Iterable[int] | None = None,
+) -> list[bytes]:
+    """Build Color V2 Kelvin frame(s), auto-splitting full-strip (0x3FFF) writes."""
+    return [
+        cmd_color_temp(kelvin, seg_chunk)
+        for seg_chunk in _split_all_segments_if_needed(segments)
+    ]
+
+
 def cmd_segment_brightness(
     brightness: int,
     segments: Iterable[int] | None = None,
