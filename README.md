@@ -74,8 +74,9 @@ python3 tools/h6097_cli.py identify <BLE_ADDRESS>
 
 ---
 
-## Protocol Documentation & Tests
+## Protocol Documentation, CLI Reference & Tests
 
+- Standalone CLI reference: `docs/CLI.md`
 - Full byte-level protocol specification: `docs/PROTOCOL_H6097.md`
 - Pure-Python unit tests (zero HA required):
   ```bash
@@ -84,4 +85,4 @@ python3 tools/h6097_cli.py identify <BLE_ADDRESS>
 
 ## License
 
-MIT
+[MIT](LICENSE)
