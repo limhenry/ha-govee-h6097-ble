@@ -23,6 +23,8 @@ Full local-push Bluetooth LE control for the **Govee TV Backlight 3 Lite (H6097)
 | `number` | `number.<name>_music_sensitivity` | Music mic sensitivity (`0–99%`) |
 | `switch` | `switch.<name>_persistent_connection` | Toggle Persistent vs. On-Demand BLE mode at runtime |
 | `switch` | `switch.<name>_media_art_sync` | Auto-sync album-art colors from your configured `media_player` into animated `0xA3` dynamic scenes on every track change |
+| `switch` | `switch.<name>_media_art_color_boost` | Apply LED gamma (2.2) saturation boost to extracted album-art colors (off by default; re-syncs live when toggled) |
+| `switch` | `switch.<name>_media_art_smooth_transition` | Soft brightness dip-and-bloom transition when switching between tracks (on by default) |
 | `switch` | `switch.<name>_smooth_color_transition` | Gradual/smooth color transition (`0xA3`) |
 | `switch` | `switch.<name>_video_sound_effects` | Video sound effects toggle |
 | `switch` | `switch.<name>_black_border_removal` | Letterbox black border removal |
@@ -52,6 +54,8 @@ data:
   media_player: media_player.living_room_display
   style: aurora
   speed: 50
+  color_boost: false
+  transition: true
 ```
 
 ---

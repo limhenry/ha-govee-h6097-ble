@@ -27,6 +27,8 @@ CONF_MEDIA_PLAYER = "media_player"
 CONF_MEDIA_ART_STYLE = "media_art_style"
 CONF_MEDIA_ART_SPEED = "media_art_speed"
 CONF_MEDIA_ART_SYNC = "media_art_sync"
+CONF_MEDIA_ART_BOOST = "media_art_color_boost"
+CONF_MEDIA_ART_TRANSITION = "media_art_transition"
 
 CONNECTION_MODE_PERSISTENT = "persistent"
 CONNECTION_MODE_ON_DEMAND = "on_demand"
@@ -35,6 +37,8 @@ ENABLE_SEGMENTS_DEFAULT = True
 MEDIA_ART_STYLE_DEFAULT = "aurora"
 MEDIA_ART_SPEED_DEFAULT = 50
 MEDIA_ART_SYNC_DEFAULT = False
+MEDIA_ART_BOOST_DEFAULT = False
+MEDIA_ART_TRANSITION_DEFAULT = True
 
 # HA platforms
 PLATFORMS: list[str] = ["light", "select", "number", "switch"]

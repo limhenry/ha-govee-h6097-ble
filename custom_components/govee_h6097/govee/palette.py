@@ -19,14 +19,45 @@ def _rgb_distance(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
     )
 
 
-def _boost_for_led(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
-    """Return extracted RGB color as-is (hook for optional LED color tuning later)."""
-    return rgb
+def boost_color_for_led(
+    rgb: tuple[int, int, int],
+    *,
+    gamma: float = 2.2,
+    min_value: float = 0.55,
+    sat_boost: float = 1.15,
+) -> tuple[int, int, int]:
+    """Apply LED gamma correction and normalize peak brightness for vivid wall glow.
+
+    Monitor sRGB pastels (e.g. #eb6a7c) have high secondary channels that mix
+    white light on linear-PWM RGB LEDs. Applying gamma (~2.2) before normalizing
+    peak value keeps hues rich and saturated behind a TV.
+    """
+    r, g, b = rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0
+    _h, s, v = colorsys.rgb_to_hsv(r, g, b)
+
+    # Preserve genuine whites / greys without artificially tinting them
+    if s < 0.12:
+        val = round(max(min_value, v) * 255)
+        return (val, val, val)
+
+    rl, gl, bl = r**gamma, g**gamma, b**gamma
+    peak = max(rl, gl, bl)
+    if peak > 0:
+        scale = max(min_value, min(1.0, v * 1.1)) / peak
+        rl, gl, bl = min(1.0, rl * scale), min(1.0, gl * scale), min(1.0, bl * scale)
+
+    h2, s2, v2 = colorsys.rgb_to_hsv(rl, gl, bl)
+    s2 = min(1.0, s2 * sat_boost)
+    v2 = max(min_value, min(1.0, v2))
+    rr, gg, bb = colorsys.hsv_to_rgb(h2, s2, v2)
+    return (round(rr * 255), round(gg * 255), round(bb * 255))
 
 
 def extract_palette_from_image(
     image_bytes: bytes,
     num_colors: int = 5,
+    *,
+    color_boost: bool = False,
 ) -> list[tuple[int, int, int]]:
     """Extract `num_colors` vibrant RGB tuples from raw JPEG/PNG/WebP bytes.
 
@@ -69,18 +100,18 @@ def extract_palette_from_image(
     selected: list[tuple[int, int, int]] = []
     # Pass 1: pick visually distinct colors (distance >= 55)
     for _, rgb in ranked:
-        boosted = _boost_for_led(rgb)
-        if all(_rgb_distance(boosted, existing) >= 55.0 for existing in selected):
-            selected.append(boosted)
+        candidate = boost_color_for_led(rgb) if color_boost else rgb
+        if all(_rgb_distance(candidate, existing) >= 55.0 for existing in selected):
+            selected.append(candidate)
             if len(selected) >= target_count:
                 break
 
     # Pass 2: relax distance threshold if cover is monochromatic / two-tone
     if len(selected) < min(2, target_count):
         for _, rgb in ranked:
-            boosted = _boost_for_led(rgb)
-            if all(_rgb_distance(boosted, existing) >= 22.0 for existing in selected):
-                selected.append(boosted)
+            candidate = boost_color_for_led(rgb) if color_boost else rgb
+            if all(_rgb_distance(candidate, existing) >= 22.0 for existing in selected):
+                selected.append(candidate)
                 if len(selected) >= target_count:
                     break
 

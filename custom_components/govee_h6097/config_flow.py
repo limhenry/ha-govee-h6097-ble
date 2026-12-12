@@ -28,15 +28,19 @@ from .const import (
     CONF_CONNECTION_MODE,
     CONF_ENABLE_SEGMENTS,
     CONF_MAC,
+    CONF_MEDIA_ART_BOOST,
     CONF_MEDIA_ART_SPEED,
     CONF_MEDIA_ART_STYLE,
+    CONF_MEDIA_ART_TRANSITION,
     CONF_MEDIA_PLAYER,
     CONNECTION_MODE_ON_DEMAND,
     CONNECTION_MODE_PERSISTENT,
     DOMAIN,
     ENABLE_SEGMENTS_DEFAULT,
+    MEDIA_ART_BOOST_DEFAULT,
     MEDIA_ART_SPEED_DEFAULT,
     MEDIA_ART_STYLE_DEFAULT,
+    MEDIA_ART_TRANSITION_DEFAULT,
 )
 from .govee.dynamic_scene import DynamicStyle
 from .govee.scanner import friendly_name_from_advertisement, is_govee_device
@@ -235,6 +239,12 @@ class GoveeH6097OptionsFlow(OptionsFlow):
         current_art_speed = self._config_entry.options.get(
             CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT
         )
+        current_art_boost = self._config_entry.options.get(
+            CONF_MEDIA_ART_BOOST, MEDIA_ART_BOOST_DEFAULT
+        )
+        current_art_transition = self._config_entry.options.get(
+            CONF_MEDIA_ART_TRANSITION, MEDIA_ART_TRANSITION_DEFAULT
+        )
 
         schema_dict: dict[Any, Any] = {
             vol.Required(
@@ -257,6 +267,12 @@ class GoveeH6097OptionsFlow(OptionsFlow):
                     min=1, max=100, step=1, mode=NumberSelectorMode.SLIDER
                 )
             ),
+            vol.Required(
+                CONF_MEDIA_ART_BOOST, default=current_art_boost
+            ): bool,
+            vol.Required(
+                CONF_MEDIA_ART_TRANSITION, default=current_art_transition
+            ): bool,
         }
 
         return self.async_show_form(

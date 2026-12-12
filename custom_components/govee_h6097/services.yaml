@@ -108,3 +108,13 @@ sync_media_art:
         number:
           min: 2
           max: 8
+    color_boost:
+      name: LED color boost
+      description: Apply LED gamma (2.2) and peak normalization for richer saturation.
+      selector:
+        boolean:
+    transition:
+      name: Smooth dip-and-bloom transition
+      description: Gently dim before switching dynamic scenes and bloom back up.
+      selector:
+        boolean:

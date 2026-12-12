@@ -15,7 +15,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     CONF_CONNECTION_MODE,
     CONF_MAC,
+    CONF_MEDIA_ART_BOOST,
     CONF_MEDIA_ART_SYNC,
+    CONF_MEDIA_ART_TRANSITION,
     CONNECTION_MODE_ON_DEMAND,
     CONNECTION_MODE_PERSISTENT,
     DOMAIN,
@@ -95,6 +97,8 @@ async def async_setup_entry(
     entities: list[SwitchEntity] = [
         GoveeH6097ConnectionModeSwitch(coordinator, entry, name),
         GoveeH6097MediaArtSyncSwitch(coordinator, entry, name),
+        GoveeH6097MediaArtBoostSwitch(coordinator, entry, name),
+        GoveeH6097MediaArtTransitionSwitch(coordinator, entry, name),
         *(
             GoveeH6097FeatureSwitch(coordinator, entry, name, desc)
             for desc in SWITCH_DESCRIPTIONS
@@ -170,6 +174,8 @@ class GoveeH6097MediaArtSyncSwitch(GoveeH6097Entity, SwitchEntity):
             "media_player": self._coordinator.media_player_entity_id,
             "style": self._coordinator.media_art_style.value,
             "speed": self._coordinator.media_art_speed,
+            "color_boost": self._coordinator.media_art_color_boost,
+            "transition": self._coordinator.media_art_transition,
             "last_extracted_colors": self._coordinator.last_extracted_colors,
         }
 
@@ -182,6 +188,80 @@ class GoveeH6097MediaArtSyncSwitch(GoveeH6097Entity, SwitchEntity):
     async def _set_sync(self, enabled: bool) -> None:
         await self._coordinator.async_set_media_art_sync(enabled)
         new_options = {**self._entry.options, CONF_MEDIA_ART_SYNC: enabled}
+        self.hass.config_entries.async_update_entry(self._entry, options=new_options)
+        self.async_write_ha_state()
+
+
+class GoveeH6097MediaArtBoostSwitch(GoveeH6097Entity, SwitchEntity):
+    """Toggle LED gamma (2.2) color saturation boost for media-art palettes."""
+
+    _attr_icon = "mdi:palette-advanced"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        coordinator: GoveeH6097Coordinator,
+        entry: ConfigEntry,
+        friendly_name: str,
+    ) -> None:
+        super().__init__(coordinator, entry, friendly_name)
+        self._attr_unique_id = f"{entry.data[CONF_MAC]}_media_art_color_boost"
+        self._attr_name = "Media art color boost"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return self._coordinator.media_art_color_boost
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set_boost(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set_boost(False)
+
+    async def _set_boost(self, enabled: bool) -> None:
+        await self._coordinator.async_set_media_art_boost(enabled)
+        new_options = {**self._entry.options, CONF_MEDIA_ART_BOOST: enabled}
+        self.hass.config_entries.async_update_entry(self._entry, options=new_options)
+        self.async_write_ha_state()
+
+
+class GoveeH6097MediaArtTransitionSwitch(GoveeH6097Entity, SwitchEntity):
+    """Toggle soft dip-and-bloom brightness transition when album art changes."""
+
+    _attr_icon = "mdi:transition"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        coordinator: GoveeH6097Coordinator,
+        entry: ConfigEntry,
+        friendly_name: str,
+    ) -> None:
+        super().__init__(coordinator, entry, friendly_name)
+        self._attr_unique_id = f"{entry.data[CONF_MAC]}_media_art_transition"
+        self._attr_name = "Media art smooth transition"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return self._coordinator.media_art_transition
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set_transition(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set_transition(False)
+
+    async def _set_transition(self, enabled: bool) -> None:
+        await self._coordinator.async_set_media_art_transition(enabled)
+        new_options = {**self._entry.options, CONF_MEDIA_ART_TRANSITION: enabled}
         self.hass.config_entries.async_update_entry(self._entry, options=new_options)
         self.async_write_ha_state()
 

@@ -131,6 +131,9 @@ python3 tools/h6097_cli.py palette <ADDR> --colors "#ff5000,#ffcc00,#ff0066" --s
 
 # Extract palette from a local album cover image (pip install pillow)
 python3 tools/h6097_cli.py palette <ADDR> --image cover.jpg --style aurora --speed 50
+
+# Boost sRGB pastels for richer saturation on linear RGB LEDs (gamma 2.2)
+python3 tools/h6097_cli.py palette <ADDR> --image cover.jpg --style aurora --speed 50 --boost
 ```
 
 ### `video` — Activate camera Video Mode & optional parameters

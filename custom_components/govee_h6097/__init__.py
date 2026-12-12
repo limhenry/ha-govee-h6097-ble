@@ -15,9 +15,11 @@ from .const import (
     CONF_CONNECTION_MODE,
     CONF_ENABLE_SEGMENTS,
     CONF_MAC,
+    CONF_MEDIA_ART_BOOST,
     CONF_MEDIA_ART_SPEED,
     CONF_MEDIA_ART_STYLE,
     CONF_MEDIA_ART_SYNC,
+    CONF_MEDIA_ART_TRANSITION,
     CONF_MEDIA_PLAYER,
     CONNECTION_MODE_DEFAULT,
     DOMAIN,
@@ -25,9 +27,11 @@ from .const import (
     H6097_MAX_KELVIN,
     H6097_MIN_KELVIN,
     H6097_NUM_SEGMENTS,
+    MEDIA_ART_BOOST_DEFAULT,
     MEDIA_ART_SPEED_DEFAULT,
     MEDIA_ART_STYLE_DEFAULT,
     MEDIA_ART_SYNC_DEFAULT,
+    MEDIA_ART_TRANSITION_DEFAULT,
     PLATFORMS,
     SERVICE_SET_SEGMENTS,
     SERVICE_SYNC_MEDIA_ART,
@@ -65,6 +69,8 @@ SERVICE_SYNC_MEDIA_ART_SCHEMA = vol.Schema(
         ],
         vol.Optional("style"): vol.In([s.value for s in DynamicStyle]),
         vol.Optional("speed"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+        vol.Optional("color_boost"): cv.boolean,
+        vol.Optional("transition"): cv.boolean,
         vol.Optional("num_colors", default=5): vol.All(
             vol.Coerce(int), vol.Range(min=2, max=8)
         ),
@@ -89,6 +95,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         media_art_speed=entry.options.get(CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT),
         media_art_sync_enabled=entry.options.get(
             CONF_MEDIA_ART_SYNC, MEDIA_ART_SYNC_DEFAULT
+        ),
+        media_art_color_boost=entry.options.get(
+            CONF_MEDIA_ART_BOOST, MEDIA_ART_BOOST_DEFAULT
+        ),
+        media_art_transition=entry.options.get(
+            CONF_MEDIA_ART_TRANSITION, MEDIA_ART_TRANSITION_DEFAULT
         ),
     )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -118,6 +130,10 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
         entity_id=entry.options.get(CONF_MEDIA_PLAYER),
         style=entry.options.get(CONF_MEDIA_ART_STYLE, MEDIA_ART_STYLE_DEFAULT),
         speed=entry.options.get(CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT),
+        color_boost=entry.options.get(CONF_MEDIA_ART_BOOST, MEDIA_ART_BOOST_DEFAULT),
+        transition=entry.options.get(
+            CONF_MEDIA_ART_TRANSITION, MEDIA_ART_TRANSITION_DEFAULT
+        ),
     )
 
     # If enable_segments option changed, reload entry to add/remove segment entities
@@ -194,6 +210,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
         targets = _resolve_coordinators(hass, data.get("device_id"))
         style = DynamicStyle(data["style"]) if "style" in data else None
         speed = data.get("speed")
+        color_boost = data.get("color_boost")
+        transition = data.get("transition")
         custom_colors = data.get("colors")
         media_player = data.get("media_player")
         num_colors = int(data.get("num_colors", 5))
@@ -204,13 +222,19 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     await coord.async_set_power(True)
                 rgb_list = [(int(c[0]), int(c[1]), int(c[2])) for c in custom_colors]
                 await coord.async_set_dynamic_palette(
-                    rgb_list, style=style, speed=speed
+                    rgb_list,
+                    style=style,
+                    speed=speed,
+                    color_boost=color_boost,
+                    transition=transition,
                 )
             else:
                 await coord.async_sync_from_media_player(
                     media_player,
                     style=style,
                     speed=speed,
+                    color_boost=color_boost,
+                    transition=transition,
                     num_colors=num_colors,
                     force=True,
                     power_on_if_off=True,

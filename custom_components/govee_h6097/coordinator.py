@@ -42,8 +42,10 @@ from .const import (
     HANDSHAKE_TIMEOUT,
     HEARTBEAT_INTERVAL,
     MAX_RECONNECT_INTERVAL,
+    MEDIA_ART_BOOST_DEFAULT,
     MEDIA_ART_SPEED_DEFAULT,
     MEDIA_ART_STYLE_DEFAULT,
+    MEDIA_ART_TRANSITION_DEFAULT,
     ON_DEMAND_IDLE_TIMEOUT,
     RECONNECT_INTERVAL,
 )
@@ -60,7 +62,11 @@ from .govee.dynamic_scene import (
     cmd_custom_dynamic_scene,
 )
 from .govee.kelvin import clamp_kelvin, kelvin_to_rgb
-from .govee.palette import extract_palette_from_image, interpolate_palette
+from .govee.palette import (
+    boost_color_for_led,
+    extract_palette_from_image,
+    interpolate_palette,
+)
 from .govee.protocol import (
     NotificationType,
     cmd_all_segments_brightness,
@@ -121,6 +127,8 @@ class GoveeH6097Coordinator:
         media_art_style: str = MEDIA_ART_STYLE_DEFAULT,
         media_art_speed: int = MEDIA_ART_SPEED_DEFAULT,
         media_art_sync_enabled: bool = False,
+        media_art_color_boost: bool = MEDIA_ART_BOOST_DEFAULT,
+        media_art_transition: bool = MEDIA_ART_TRANSITION_DEFAULT,
     ) -> None:
         self._hass = hass
         self.address = address
@@ -134,6 +142,8 @@ class GoveeH6097Coordinator:
             self.media_art_style = DynamicStyle.AURORA
         self.media_art_speed: int = max(1, min(100, int(media_art_speed)))
         self.media_art_sync_enabled: bool = bool(media_art_sync_enabled)
+        self.media_art_color_boost: bool = bool(media_art_color_boost)
+        self.media_art_transition: bool = bool(media_art_transition)
 
         self._client: BleakClient | None = None
         self._session_key: bytes | None = None
@@ -390,12 +400,31 @@ class GoveeH6097Coordinator:
 
     # ── Dynamic album-art / custom palette sync ────────────────────────────────
 
+    async def _async_fade_brightness(self, start: int, end: int) -> None:
+        """Send a quick 3-step brightness ramp without altering tracked state."""
+        if start == end:
+            return
+        steps = [
+            round(start + (end - start) * 0.40),
+            round(start + (end - start) * 0.78),
+            end,
+        ]
+        prev = start
+        for lvl in steps:
+            clamped = max(1, min(100, lvl))
+            if clamped == prev:
+                continue
+            prev = clamped
+            await self._send_command(cmd_brightness(clamped), label=f"FADE({clamped})")
+
     async def async_set_dynamic_palette(
         self,
         colors: Sequence[tuple[int, int, int]],
         *,
         style: DynamicStyle | None = None,
         speed: int | None = None,
+        color_boost: bool | None = None,
+        transition: bool | None = None,
     ) -> bool:
         """Apply a custom RGB palette as an animated 0xA3 scene or 14-segment gradient."""
         if not colors:
@@ -404,9 +433,22 @@ class GoveeH6097Coordinator:
         chosen_speed = (
             max(1, min(100, int(speed))) if speed is not None else self.media_art_speed
         )
+        use_boost = (
+            color_boost if color_boost is not None else self.media_art_color_boost
+        )
+        use_transition = (
+            transition if transition is not None else self.media_art_transition
+        )
+
+        final_colors = (
+            [boost_color_for_led(c) for c in colors] if use_boost else list(colors)
+        )
+        self.last_extracted_colors = [
+            f"#{r:02x}{g:02x}{b:02x}" for r, g, b in final_colors
+        ]
 
         if chosen_style == DynamicStyle.STATIC:
-            seg_colors = interpolate_palette(colors, H6097_NUM_SEGMENTS)
+            seg_colors = interpolate_palette(final_colors, H6097_NUM_SEGMENTS)
             grouped: dict[tuple[int, int, int], list[int]] = {}
             for idx, rgb in enumerate(seg_colors):
                 grouped.setdefault(rgb, []).append(idx)
@@ -425,7 +467,7 @@ class GoveeH6097Coordinator:
             if ok:
                 self.state.mode = OperatingMode.COLOR
                 self.state.scene_id = None
-                self.state.rgb = colors[0]
+                self.state.rgb = final_colors[0]
                 self.state.color_temp_kelvin = None
                 for idx, rgb in enumerate(seg_colors):
                     self.state.segments[idx].rgb = rgb
@@ -435,19 +477,32 @@ class GoveeH6097Coordinator:
             return False
 
         frames = cmd_custom_dynamic_scene(
-            colors,
+            final_colors,
             style=chosen_style,
             speed=chosen_speed,
             scene_id=CUSTOM_DYNAMIC_SCENE_ID,
         )
+
+        orig_brightness = self.state.brightness
+        dip_floor = max(3, round(orig_brightness * 0.08))
+        do_dip = use_transition and self.state.is_on and orig_brightness > 15
         ok = True
-        for idx, frame in enumerate(frames):
-            if len(frames) > 1 and idx == len(frames) - 1:
-                await asyncio.sleep(0.08)
-            label = f"ART_{chosen_style.value.upper()}[{idx + 1}/{len(frames)}]"
-            if not await self._send_command(frame, label=label):
-                ok = False
-                break
+
+        if do_dip:
+            await self._async_fade_brightness(orig_brightness, dip_floor)
+
+        try:
+            for idx, frame in enumerate(frames):
+                if len(frames) > 1 and idx == len(frames) - 1:
+                    await asyncio.sleep(0.08)
+                label = f"ART_{chosen_style.value.upper()}[{idx + 1}/{len(frames)}]"
+                if not await self._send_command(frame, label=label):
+                    ok = False
+                    break
+        finally:
+            if do_dip:
+                await self._async_fade_brightness(dip_floor, orig_brightness)
+
         if ok:
             self.state.mode = OperatingMode.SCENE
             self.state.scene_id = CUSTOM_DYNAMIC_SCENE_ID
@@ -461,6 +516,8 @@ class GoveeH6097Coordinator:
         *,
         style: DynamicStyle | None = None,
         speed: int | None = None,
+        color_boost: bool | None = None,
+        transition: bool | None = None,
         num_colors: int = 5,
         force: bool = False,
         power_on_if_off: bool = False,
@@ -481,7 +538,13 @@ class GoveeH6097Coordinator:
             _LOGGER.debug("[%s] Media player %s has no entity_picture", self.address, target)
             return False
 
-        cache_key = f"{target}|{art_sig}|{(style or self.media_art_style).value}|{speed or self.media_art_speed}|{num_colors}"
+        use_boost = (
+            color_boost if color_boost is not None else self.media_art_color_boost
+        )
+        cache_key = (
+            f"{target}|{art_sig}|{(style or self.media_art_style).value}|"
+            f"{speed or self.media_art_speed}|{num_colors}|{use_boost}"
+        )
         if not force and cache_key == self._last_art_signature:
             return True
 
@@ -505,15 +568,21 @@ class GoveeH6097Coordinator:
             _LOGGER.warning("[%s] Palette extraction failed for %s: %s", self.address, target, exc)
             return False
 
-        self.last_extracted_colors = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in colors]
         _LOGGER.debug(
-            "[%s] Extracted %d colors from %s: %s",
+            "[%s] Extracted %d raw colors from %s (boost=%s): %s",
             self.address,
             len(colors),
             target,
-            self.last_extracted_colors,
+            use_boost,
+            colors,
         )
-        ok = await self.async_set_dynamic_palette(colors, style=style, speed=speed)
+        ok = await self.async_set_dynamic_palette(
+            colors,
+            style=style,
+            speed=speed,
+            color_boost=use_boost,
+            transition=transition,
+        )
         if ok:
             self._last_art_signature = cache_key
         return ok
@@ -584,12 +653,27 @@ class GoveeH6097Coordinator:
             if mp_state and mp_state.state == "playing":
                 self._schedule_media_art_sync(force=True)
 
+    async def async_set_media_art_boost(self, enabled: bool) -> None:
+        self.media_art_color_boost = bool(enabled)
+        self._last_art_signature = None
+        self._notify_listeners()
+        if self.media_art_sync_enabled and self.media_player_entity_id:
+            mp_state = self._hass.states.get(self.media_player_entity_id)
+            if mp_state and mp_state.state == "playing":
+                self._schedule_media_art_sync(force=True)
+
+    async def async_set_media_art_transition(self, enabled: bool) -> None:
+        self.media_art_transition = bool(enabled)
+        self._notify_listeners()
+
     async def async_configure_media_art(
         self,
         *,
         entity_id: str | None,
         style: str,
         speed: int,
+        color_boost: bool | None = None,
+        transition: bool | None = None,
     ) -> None:
         self.media_player_entity_id = entity_id or None
         try:
@@ -597,6 +681,10 @@ class GoveeH6097Coordinator:
         except ValueError:
             self.media_art_style = DynamicStyle.AURORA
         self.media_art_speed = max(1, min(100, int(speed)))
+        if color_boost is not None:
+            self.media_art_color_boost = bool(color_boost)
+        if transition is not None:
+            self.media_art_transition = bool(transition)
         self._last_art_signature = None
         self._refresh_media_art_listener()
         self._notify_listeners()

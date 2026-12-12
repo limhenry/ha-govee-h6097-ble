@@ -44,7 +44,11 @@ from govee.dynamic_scene import (
     DynamicStyle,
     cmd_custom_dynamic_scene,
 )
-from govee.palette import extract_palette_from_image, interpolate_palette
+from govee.palette import (
+    boost_color_for_led,
+    extract_palette_from_image,
+    interpolate_palette,
+)
 from govee.protocol import (
     SCENE_CATALOG,
     cmd_black_border_remove,
@@ -263,6 +267,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--speed", type=int, default=50)
     sp.add_argument("--num-colors", type=int, default=5)
+    sp.add_argument(
+        "--boost",
+        action="store_true",
+        help="Apply LED gamma (2.2) color saturation boost",
+    )
     sp.add_argument("--scene-id", type=int, default=CUSTOM_DYNAMIC_SCENE_ID)
 
     return p
@@ -454,6 +463,10 @@ def main() -> None:
         else:
             print("Provide either --colors '#ff1493,#00c8ff' or --image /path/to/cover.jpg")
             sys.exit(2)
+
+        if args.boost:
+            rgb_list = [boost_color_for_led(c) for c in rgb_list]
+            print("Boosted palette:", [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in rgb_list])
 
         style = DynamicStyle(args.style)
         if style == DynamicStyle.STATIC:

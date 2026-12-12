@@ -40,7 +40,9 @@
           "enable_segments": "Expose individual Segment 1–14 light entities",
           "media_player": "Media player for album-art sync (optional)",
           "media_art_style": "Album-art animation style",
-          "media_art_speed": "Album-art animation speed (1–100)"
+          "media_art_speed": "Album-art animation speed (1–100)",
+          "media_art_color_boost": "LED color saturation boost (gamma 2.2)",
+          "media_art_transition": "Smooth dip-and-bloom transition on track change"
         }
       }
     }

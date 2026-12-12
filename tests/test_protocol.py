@@ -36,7 +36,7 @@ from govee.dynamic_scene import (
     cmd_custom_dynamic_scene,
 )
 from govee.kelvin import MAX_KELVIN, MIN_KELVIN, clamp_kelvin, kelvin_to_rgb
-from govee.palette import interpolate_palette
+from govee.palette import boost_color_for_led, interpolate_palette
 from govee.protocol import (
     NotificationType,
     cmd_all_segments_brightness,
@@ -502,6 +502,14 @@ class TestProtocolFrames(unittest.TestCase):
         spread = interpolate_palette(palette, 14)
         self.assertEqual(len(spread), 14)
         self.assertEqual(spread[0], palette[0])
+
+        # LED gamma boost deepens pastel channels while preserving neutral grey/white
+        boosted_coral = boost_color_for_led((235, 106, 124))
+        self.assertGreater(boosted_coral[0], 230)
+        self.assertLess(boosted_coral[1], 70)
+        boosted_white = boost_color_for_led((240, 240, 240))
+        self.assertEqual(boosted_white[0], boosted_white[1])
+        self.assertEqual(boosted_white[1], boosted_white[2])
 
 
 if __name__ == "__main__":
