@@ -170,6 +170,7 @@ class GoveeH6097MediaArtSyncSwitch(GoveeH6097Entity, SwitchEntity):
             "media_player": self._coordinator.media_player_entity_id,
             "style": self._coordinator.media_art_style.value,
             "speed": self._coordinator.media_art_speed,
+            "last_extracted_colors": self._coordinator.last_extracted_colors,
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:

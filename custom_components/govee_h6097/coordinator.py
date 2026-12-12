@@ -24,10 +24,12 @@ if TYPE_CHECKING:
 from homeassistant.components import bluetooth
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.network import get_url
 
 from .const import (
     COMMAND_PACING_DELAY,
@@ -141,6 +143,7 @@ class GoveeH6097Coordinator:
         self._media_track_unsub: Callable[[], None] | None = None
         self._media_sync_task: asyncio.Task[None] | None = None
         self._last_art_signature: str | None = None
+        self.last_extracted_colors: list[str] = []
         self._reconnect_task: asyncio.Task[None] | None = None
         self._connect_lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
@@ -489,36 +492,80 @@ class GoveeH6097Coordinator:
                 _LOGGER.debug("[%s] Skipping background media art sync while light is off", self.address)
                 return False
 
-        from homeassistant.components.media_player import async_get_image
-
-        try:
-            image = await async_get_image(self._hass, target)
-        except Exception as exc:  # noqa: BLE001
-            _LOGGER.debug("[%s] Failed to fetch image from %s: %s", self.address, target, exc)
-            return False
-
-        if not image or not image.content:
+        image_bytes = await self._async_fetch_media_art(target, str(art_sig))
+        if not image_bytes:
+            _LOGGER.debug("[%s] No artwork bytes returned for %s", self.address, target)
             return False
 
         try:
             colors = await self._hass.async_add_executor_job(
-                extract_palette_from_image, image.content, num_colors
+                extract_palette_from_image, image_bytes, num_colors
             )
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("[%s] Palette extraction failed for %s: %s", self.address, target, exc)
             return False
 
+        self.last_extracted_colors = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in colors]
         _LOGGER.debug(
             "[%s] Extracted %d colors from %s: %s",
             self.address,
             len(colors),
             target,
-            colors,
+            self.last_extracted_colors,
         )
         ok = await self.async_set_dynamic_palette(colors, style=style, speed=speed)
         if ok:
             self._last_art_signature = cache_key
         return ok
+
+    async def _async_fetch_media_art(
+        self, entity_id: str, entity_picture: str
+    ) -> bytes | None:
+        """Fetch raw cover-art bytes from a HA media_player entity."""
+        # 1. Preferred: call MediaPlayerEntity.async_get_media_image() directly in-memory
+        component = self._hass.data.get("entity_components", {}).get("media_player")
+        if component is None:
+            component = self._hass.data.get("media_player")
+        entity = (
+            component.get_entity(entity_id)
+            if component is not None and hasattr(component, "get_entity")
+            else None
+        )
+        if entity is not None and hasattr(entity, "async_get_media_image"):
+            try:
+                content, _mime = await entity.async_get_media_image()
+                if content:
+                    return bytes(content)
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.debug(
+                    "[%s] async_get_media_image failed for %s: %s",
+                    self.address,
+                    entity_id,
+                    exc,
+                )
+
+        # 2. Fallback: fetch entity_picture URL via HA's aiohttp client session
+        url = entity_picture
+        if url.startswith("/"):
+            try:
+                base_url = get_url(self._hass, prefer_external=False)
+                url = f"{base_url.rstrip('/')}{url}"
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.debug("[%s] Could not resolve internal HA URL: %s", self.address, exc)
+                return None
+        try:
+            session = async_get_clientsession(self._hass)
+            async with session.get(url, timeout=10) as resp:
+                if resp.status == 200:
+                    return await resp.read()
+                _LOGGER.debug(
+                    "[%s] Artwork HTTP %s for %s", self.address, resp.status, entity_id
+                )
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.debug(
+                "[%s] Artwork HTTP fetch failed for %s: %s", self.address, entity_id, exc
+            )
+        return None
 
     async def async_set_media_art_sync(self, enabled: bool) -> None:
         self.media_art_sync_enabled = bool(enabled)
