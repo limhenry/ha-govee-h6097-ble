@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import CONF_MAC, DOMAIN
 from .coordinator import GoveeH6097Coordinator
@@ -37,6 +39,7 @@ _MODE_LABELS = {
     OperatingMode.VIDEO: "Video",
     OperatingMode.SCENE: "Scene",
     OperatingMode.MUSIC: "Music",
+    OperatingMode.MEDIA_ART: "Media Art",
 }
 _LABEL_TO_MODE = {v: k for k, v in _MODE_LABELS.items()}
 
@@ -66,15 +69,16 @@ _POWER_MEMORY_LABELS = {
 _LABEL_TO_POWER_MEMORY = {v: k for k, v in _POWER_MEMORY_LABELS.items()}
 
 
+OPERATING_MODE_DESCRIPTION = GoveeH6097SelectDescription(
+    key="operating_mode",
+    name="Operating mode",
+    icon="mdi:palette-swatch",
+    options=list(_MODE_LABELS.values()),
+    value_fn=lambda s: _MODE_LABELS[s.mode],
+    select_fn=lambda c, opt: c.async_set_operating_mode(_LABEL_TO_MODE[opt]),
+)
+
 SELECT_DESCRIPTIONS: tuple[GoveeH6097SelectDescription, ...] = (
-    GoveeH6097SelectDescription(
-        key="operating_mode",
-        name="Operating mode",
-        icon="mdi:palette-swatch",
-        options=list(_MODE_LABELS.values()),
-        value_fn=lambda s: _MODE_LABELS[s.mode],
-        select_fn=lambda c, opt: c.async_set_operating_mode(_LABEL_TO_MODE[opt]),
-    ),
     GoveeH6097SelectDescription(
         key="video_area",
         name="Video area",
@@ -118,10 +122,16 @@ async def async_setup_entry(
 ) -> None:
     coordinator: GoveeH6097Coordinator = hass.data[DOMAIN][entry.entry_id]
     name: str = entry.data.get(CONF_NAME, "Govee H6097")
-    async_add_entities(
-        GoveeH6097Select(coordinator, entry, name, desc)
-        for desc in SELECT_DESCRIPTIONS
-    )
+    entities: list[SelectEntity] = [
+        GoveeH6097OperatingModeSelect(
+            coordinator, entry, name, OPERATING_MODE_DESCRIPTION
+        ),
+        *(
+            GoveeH6097Select(coordinator, entry, name, desc)
+            for desc in SELECT_DESCRIPTIONS
+        ),
+    ]
+    async_add_entities(entities)
 
 
 class GoveeH6097Select(GoveeH6097Entity, SelectEntity):
@@ -146,3 +156,24 @@ class GoveeH6097Select(GoveeH6097Entity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         await self.entity_description.select_fn(self._coordinator, option)
+
+
+class GoveeH6097OperatingModeSelect(GoveeH6097Select, RestoreEntity):
+    """Operating mode selector with Media Art restart restoration & diagnostics."""
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last_state := await self.async_get_last_state()) is not None:
+            if last_state.state == _MODE_LABELS[OperatingMode.MEDIA_ART]:
+                self._coordinator.restore_media_art_mode()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "media_player": self._coordinator.media_player_entity_id,
+            "style": self._coordinator.media_art_style.value,
+            "speed": self._coordinator.media_art_speed,
+            "color_boost": self._coordinator.media_art_color_boost,
+            "transition": self._coordinator.media_art_transition,
+            "last_extracted_colors": self._coordinator.last_extracted_colors,
+        }

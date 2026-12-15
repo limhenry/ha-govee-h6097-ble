@@ -442,6 +442,21 @@ class TestProtocolFrames(unittest.TestCase):
         pack = parse_notification(ack_resp, sk)
         self.assertEqual(pack.type, NotificationType.MULTI_ACK)
 
+        # Custom Media Art dynamic scene readback (scene_id = 401 -> LE 0x91 0x01)
+        sc401_resp = encrypt_command(
+            sk,
+            make_govee_frame(
+                0xAA,
+                0x05,
+                bytes([0x04, CUSTOM_DYNAMIC_SCENE_ID & 0xFF, (CUSTOM_DYNAMIC_SCENE_ID >> 8) & 0xFF]),
+            ),
+        )
+        psc401 = parse_notification(sc401_resp, sk)
+        assert psc401.state_update is not None
+        self.assertEqual(psc401.state_update.mode, OperatingMode.SCENE)
+        self.assertEqual(psc401.state_update.scene_id, CUSTOM_DYNAMIC_SCENE_ID)
+        self.assertEqual(OperatingMode.MEDIA_ART.value, "media_art")
+
         # Side relative brightness response
         s_resp = encrypt_command(
             sk, make_govee_frame(0xAA, 0xAE, bytes([0x01, 0x04, 50, 60, 70, 80]))

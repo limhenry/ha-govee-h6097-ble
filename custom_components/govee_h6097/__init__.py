@@ -18,7 +18,6 @@ from .const import (
     CONF_MEDIA_ART_BOOST,
     CONF_MEDIA_ART_SPEED,
     CONF_MEDIA_ART_STYLE,
-    CONF_MEDIA_ART_SYNC,
     CONF_MEDIA_ART_TRANSITION,
     CONF_MEDIA_PLAYER,
     CONNECTION_MODE_DEFAULT,
@@ -30,7 +29,6 @@ from .const import (
     MEDIA_ART_BOOST_DEFAULT,
     MEDIA_ART_SPEED_DEFAULT,
     MEDIA_ART_STYLE_DEFAULT,
-    MEDIA_ART_SYNC_DEFAULT,
     MEDIA_ART_TRANSITION_DEFAULT,
     PLATFORMS,
     SERVICE_SET_SEGMENTS,
@@ -93,9 +91,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         media_player_entity_id=entry.options.get(CONF_MEDIA_PLAYER),
         media_art_style=entry.options.get(CONF_MEDIA_ART_STYLE, MEDIA_ART_STYLE_DEFAULT),
         media_art_speed=entry.options.get(CONF_MEDIA_ART_SPEED, MEDIA_ART_SPEED_DEFAULT),
-        media_art_sync_enabled=entry.options.get(
-            CONF_MEDIA_ART_SYNC, MEDIA_ART_SYNC_DEFAULT
-        ),
         media_art_color_boost=entry.options.get(
             CONF_MEDIA_ART_BOOST, MEDIA_ART_BOOST_DEFAULT
         ),

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 from homeassistant.components import bluetooth
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
@@ -126,7 +127,6 @@ class GoveeH6097Coordinator:
         media_player_entity_id: str | None = None,
         media_art_style: str = MEDIA_ART_STYLE_DEFAULT,
         media_art_speed: int = MEDIA_ART_SPEED_DEFAULT,
-        media_art_sync_enabled: bool = False,
         media_art_color_boost: bool = MEDIA_ART_BOOST_DEFAULT,
         media_art_transition: bool = MEDIA_ART_TRANSITION_DEFAULT,
     ) -> None:
@@ -141,9 +141,9 @@ class GoveeH6097Coordinator:
         except ValueError:
             self.media_art_style = DynamicStyle.AURORA
         self.media_art_speed: int = max(1, min(100, int(media_art_speed)))
-        self.media_art_sync_enabled: bool = bool(media_art_sync_enabled)
         self.media_art_color_boost: bool = bool(media_art_color_boost)
         self.media_art_transition: bool = bool(media_art_transition)
+        self._last_official_scene_id: int = 215
 
         self._client: BleakClient | None = None
         self._session_key: bytes | None = None
@@ -184,6 +184,11 @@ class GoveeH6097Coordinator:
     @property
     def reconnect_attempt(self) -> int:
         return self._reconnect_attempt
+
+    @property
+    def media_art_sync_enabled(self) -> bool:
+        """Return True when OperatingMode.MEDIA_ART is active."""
+        return self.state.mode == OperatingMode.MEDIA_ART
 
     def register_update_callback(self, cb: Callable[[], None]) -> Callable[[], None]:
         """Register an entity state callback and return an unsubscribe function."""
@@ -238,6 +243,10 @@ class GoveeH6097Coordinator:
         if await self._send_command(cmd_power(on), label="POWER_ON" if on else "POWER_OFF"):
             self.state.is_on = on
             self._notify_listeners()
+            if on and self.media_art_sync_enabled and self.media_player_entity_id:
+                mp_state = self._hass.states.get(self.media_player_entity_id)
+                if mp_state and mp_state.state == "playing":
+                    self._schedule_media_art_sync(force=False)
             return True
         return False
 
@@ -258,6 +267,7 @@ class GoveeH6097Coordinator:
                 ok = False
                 break
         if ok:
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.COLOR
             self.state.rgb = rgb
             self.state.color_temp_kelvin = None
@@ -279,6 +289,7 @@ class GoveeH6097Coordinator:
                 ok = False
                 break
         if ok:
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.COLOR
             self.state.color_temp_kelvin = k
             self.state.rgb = approx_rgb
@@ -310,6 +321,7 @@ class GoveeH6097Coordinator:
                 ok = False
                 break
         if ok:
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.COLOR
             self.state.scene_id = None
             for idx in seg_list:
@@ -338,6 +350,7 @@ class GoveeH6097Coordinator:
                 ok = False
                 break
         if ok:
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.COLOR
             self.state.scene_id = None
             for idx in seg_list:
@@ -360,6 +373,7 @@ class GoveeH6097Coordinator:
             cmd_segment_brightness(val, segments=seg_list),
             label=f"SEG_BRIGHT({seg_list},{val})",
         ):
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.COLOR
             for idx in seg_list:
                 self.state.segments[idx].brightness = val
@@ -373,6 +387,7 @@ class GoveeH6097Coordinator:
             cmd_all_segments_brightness(clamped),
             label="ALL_SEG_BRIGHT",
         ):
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.COLOR
             for idx, val in enumerate(clamped):
                 self.state.segments[idx].brightness = val
@@ -392,8 +407,11 @@ class GoveeH6097Coordinator:
                 ok = False
                 break
         if ok:
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.SCENE
             self.state.scene_id = scene_id
+            if scene_id != CUSTOM_DYNAMIC_SCENE_ID:
+                self._last_official_scene_id = scene_id
             self._notify_listeners()
             return True
         return False
@@ -425,10 +443,12 @@ class GoveeH6097Coordinator:
         speed: int | None = None,
         color_boost: bool | None = None,
         transition: bool | None = None,
+        as_media_art: bool = False,
     ) -> bool:
         """Apply a custom RGB palette as an animated 0xA3 scene or 14-segment gradient."""
         if not colors:
             return False
+        keep_media_art = as_media_art or self.state.mode == OperatingMode.MEDIA_ART
         chosen_style = style if style is not None else self.media_art_style
         chosen_speed = (
             max(1, min(100, int(speed))) if speed is not None else self.media_art_speed
@@ -465,7 +485,9 @@ class GoveeH6097Coordinator:
                 if not ok:
                     break
             if ok:
-                self.state.mode = OperatingMode.COLOR
+                self.state.mode = (
+                    OperatingMode.MEDIA_ART if keep_media_art else OperatingMode.COLOR
+                )
                 self.state.scene_id = None
                 self.state.rgb = final_colors[0]
                 self.state.color_temp_kelvin = None
@@ -504,7 +526,9 @@ class GoveeH6097Coordinator:
                 await self._async_fade_brightness(dip_floor, orig_brightness)
 
         if ok:
-            self.state.mode = OperatingMode.SCENE
+            self.state.mode = (
+                OperatingMode.MEDIA_ART if keep_media_art else OperatingMode.SCENE
+            )
             self.state.scene_id = CUSTOM_DYNAMIC_SCENE_ID
             self._notify_listeners()
             return True
@@ -582,6 +606,7 @@ class GoveeH6097Coordinator:
             speed=speed,
             color_boost=use_boost,
             transition=transition,
+            as_media_art=self.state.mode == OperatingMode.MEDIA_ART,
         )
         if ok:
             self._last_art_signature = cache_key
@@ -636,22 +661,20 @@ class GoveeH6097Coordinator:
             )
         return None
 
-    async def async_set_media_art_sync(self, enabled: bool) -> None:
-        self.media_art_sync_enabled = bool(enabled)
+    def _exit_media_art_mode(self) -> None:
+        """Stop listening for media-player track changes and cancel pending syncs."""
+        self._cancel_media_art_listener()
+        if self._media_sync_task and not self._media_sync_task.done():
+            self._media_sync_task.cancel()
         self._last_art_signature = None
+
+    def restore_media_art_mode(self) -> None:
+        """Restore OperatingMode.MEDIA_ART on HA startup if a media_player is configured."""
+        if not self.media_player_entity_id:
+            return
+        self.state.mode = OperatingMode.MEDIA_ART
         self._refresh_media_art_listener()
         self._notify_listeners()
-
-        if self.media_art_sync_enabled:
-            if not self.media_player_entity_id:
-                _LOGGER.warning(
-                    "[%s] Media art sync enabled, but no media_player is selected in Configure",
-                    self.address,
-                )
-                return
-            mp_state = self._hass.states.get(self.media_player_entity_id)
-            if mp_state and mp_state.state == "playing":
-                self._schedule_media_art_sync(force=True)
 
     async def async_set_media_art_boost(self, enabled: bool) -> None:
         self.media_art_color_boost = bool(enabled)
@@ -686,6 +709,13 @@ class GoveeH6097Coordinator:
         if transition is not None:
             self.media_art_transition = bool(transition)
         self._last_art_signature = None
+
+        if self.state.mode == OperatingMode.MEDIA_ART and not self.media_player_entity_id:
+            self._exit_media_art_mode()
+            self.state.mode = OperatingMode.COLOR
+            self._notify_listeners()
+            return
+
         self._refresh_media_art_listener()
         self._notify_listeners()
 
@@ -764,6 +794,7 @@ class GoveeH6097Coordinator:
             sound_sensitivity=new_ssens,
         )
         if await self._send_command(frame, label="VIDEO_MODE"):
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.VIDEO
             self.state.scene_id = None
             v.area = new_area
@@ -859,6 +890,7 @@ class GoveeH6097Coordinator:
             effect=ne, sensitivity=ns, dynamic=nd, auto_color=na, rgb=nr
         )
         if await self._send_command(frame, label=f"MUSIC({ne.value},{ns})"):
+            self._exit_media_art_mode()
             self.state.mode = OperatingMode.MUSIC
             self.state.scene_id = None
             m.effect, m.sensitivity, m.dynamic, m.auto_color, m.rgb = ne, ns, nd, na, nr
@@ -883,6 +915,26 @@ class GoveeH6097Coordinator:
         return False
 
     async def async_set_operating_mode(self, mode: OperatingMode) -> bool:
+        if mode == OperatingMode.MEDIA_ART:
+            if not self.media_player_entity_id:
+                raise HomeAssistantError(
+                    "Select a media player in Govee H6097 Configure options before enabling Media Art mode."
+                )
+            self.state.mode = OperatingMode.MEDIA_ART
+            self._last_art_signature = None
+            self._refresh_media_art_listener()
+            self._notify_listeners()
+            mp_state = self._hass.states.get(self.media_player_entity_id)
+            if (
+                self.state.is_on
+                and mp_state is not None
+                and mp_state.state in ("playing", "paused")
+                and mp_state.attributes.get("entity_picture")
+            ):
+                await self.async_sync_from_media_player(
+                    force=True, power_on_if_off=False
+                )
+            return True
         if mode == OperatingMode.COLOR:
             if self.state.color_temp_kelvin is not None:
                 return await self.async_set_color_temp(self.state.color_temp_kelvin)
@@ -892,9 +944,13 @@ class GoveeH6097Coordinator:
         if mode == OperatingMode.MUSIC:
             return await self.async_set_music_mode()
         if mode == OperatingMode.SCENE:
-            return await self.async_set_scene(
-                self.state.scene_id if self.state.scene_id is not None else 215
+            target_scene = (
+                self.state.scene_id
+                if self.state.scene_id is not None
+                and self.state.scene_id != CUSTOM_DYNAMIC_SCENE_ID
+                else self._last_official_scene_id
             )
+            return await self.async_set_scene(target_scene)
         return False
 
     # ── BLE connection & handshake ─────────────────────────────────────────────
@@ -1141,9 +1197,31 @@ class GoveeH6097Coordinator:
         if u.brightness is not None and s.brightness != u.brightness:
             s.brightness = u.brightness
             changed = True
-        if u.mode is not None and s.mode != u.mode:
-            s.mode = u.mode
-            changed = True
+        if u.mode is not None:
+            incoming_mode = u.mode
+            if (
+                u.mode == OperatingMode.SCENE
+                and u.scene_id == CUSTOM_DYNAMIC_SCENE_ID
+                and self.media_player_entity_id
+            ):
+                incoming_mode = OperatingMode.MEDIA_ART
+            elif (
+                s.mode == OperatingMode.MEDIA_ART
+                and u.mode == OperatingMode.COLOR
+                and self.media_art_style == DynamicStyle.STATIC
+            ):
+                incoming_mode = OperatingMode.MEDIA_ART
+
+            if s.mode != incoming_mode:
+                if (
+                    s.mode == OperatingMode.MEDIA_ART
+                    and incoming_mode != OperatingMode.MEDIA_ART
+                ):
+                    self._exit_media_art_mode()
+                s.mode = incoming_mode
+                if incoming_mode == OperatingMode.MEDIA_ART:
+                    self._refresh_media_art_listener()
+                changed = True
         if u.rgb is not None and s.rgb != u.rgb:
             s.rgb = u.rgb
             s.color_temp_kelvin = None
@@ -1152,9 +1230,12 @@ class GoveeH6097Coordinator:
             s.color_temp_kelvin = u.color_temp_kelvin
             s.rgb = kelvin_to_rgb(u.color_temp_kelvin)
             changed = True
-        if u.scene_id is not None and s.scene_id != u.scene_id:
-            s.scene_id = u.scene_id
-            changed = True
+        if u.scene_id is not None:
+            if u.scene_id != CUSTOM_DYNAMIC_SCENE_ID:
+                self._last_official_scene_id = u.scene_id
+            if s.scene_id != u.scene_id:
+                s.scene_id = u.scene_id
+                changed = True
         if (
             u.gradual_transition is not None
             and s.gradual_transition != u.gradual_transition

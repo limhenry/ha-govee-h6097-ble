@@ -19,6 +19,7 @@ class OperatingMode(str, Enum):
     VIDEO = "video"
     SCENE = "scene"
     MUSIC = "music"
+    MEDIA_ART = "media_art"
 
 
 class VideoArea(str, Enum):

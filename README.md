@@ -10,7 +10,7 @@ Full local-push Bluetooth LE control for the **Govee TV Backlight 3 Lite (H6097)
 |---|---|---|
 | `light` | `light.<name>` | Power, global brightness (`1–100%`), whole-strip RGB, Kelvin color temperature (`2000K–9000K`), and all **240 official H6097 scenes** (12 built-in ROM + 228 dynamic `0xA3` scenes across 12 categories) via `effect_list` |
 | `light` | `light.<name>_segment_1` … `_segment_14` | Individual RGB, Kelvin color temperature, and relative brightness (`0–100%`, `0` = off) for each of the H6097's 14 segments (clockwise from bottom-left; toggleable in Options) |
-| `select` | `select.<name>_operating_mode` | Switch between `Color`, `Video`, `Scene`, and `Music` |
+| `select` | `select.<name>_operating_mode` | Switch between `Color`, `Video`, `Scene`, `Music`, and `Media Art` (auto-syncs album-art colors from your configured `media_player` on every track change; exposes `last_extracted_colors` in attributes) |
 | `select` | `select.<name>_video_area` | Video sampling area (`Part` vs. `All`) |
 | `select` | `select.<name>_video_content` | Video preset (`Movie` vs. `Game`) |
 | `select` | `select.<name>_music_effect` | `Rhythm`, `Energic`, `Rolling`, `Spectrum`, `Beat`, `Torch`, `Rainbow Circle` |
@@ -22,7 +22,6 @@ Full local-push Bluetooth LE control for the **Govee TV Backlight 3 Lite (H6097)
 | `number` | `number.<name>_video_brightness_left/top/right/bottom` | Per-side relative brightness (`1–100%`) |
 | `number` | `number.<name>_music_sensitivity` | Music mic sensitivity (`0–99%`) |
 | `switch` | `switch.<name>_persistent_connection` | Toggle Persistent vs. On-Demand BLE mode at runtime |
-| `switch` | `switch.<name>_media_art_sync` | Auto-sync album-art colors from your configured `media_player` into animated `0xA3` dynamic scenes on every track change |
 | `switch` | `switch.<name>_media_art_color_boost` | Apply LED gamma (2.2) saturation boost to extracted album-art colors (off by default; re-syncs live when toggled) |
 | `switch` | `switch.<name>_media_art_smooth_transition` | Soft brightness dip-and-bloom transition when switching between tracks (on by default) |
 | `switch` | `switch.<name>_smooth_color_transition` | Gradual/smooth color transition (`0xA3`) |
@@ -46,7 +45,7 @@ data:
 
 ### Dynamic Album-Art / Custom Palette Sync (`govee_h6097.sync_media_art`)
 
-Select your `media_player` (e.g. `media_player.living_room_display`) and preferred animation style (`Aurora`, `Flow`, `Wave`, `Breathe`, or `Static`) in **Settings → Devices & Services → Govee H6097 → Configure**, then toggle **`Media art sync`** ON for automatic track-change syncing — or trigger it on demand:
+Select your `media_player` (e.g. `media_player.living_room_display`) and preferred animation style (`Aurora`, `Flow`, `Wave`, `Breathe`, or `Static`) in **Settings → Devices & Services → Govee H6097 → Configure**, then set **`Operating mode`** to **`Media Art`** for automatic track-change syncing — or trigger it on demand:
 
 ```yaml
 action: govee_h6097.sync_media_art

@@ -16,7 +16,6 @@ from .const import (
     CONF_CONNECTION_MODE,
     CONF_MAC,
     CONF_MEDIA_ART_BOOST,
-    CONF_MEDIA_ART_SYNC,
     CONF_MEDIA_ART_TRANSITION,
     CONNECTION_MODE_ON_DEMAND,
     CONNECTION_MODE_PERSISTENT,
@@ -96,7 +95,6 @@ async def async_setup_entry(
 
     entities: list[SwitchEntity] = [
         GoveeH6097ConnectionModeSwitch(coordinator, entry, name),
-        GoveeH6097MediaArtSyncSwitch(coordinator, entry, name),
         GoveeH6097MediaArtBoostSwitch(coordinator, entry, name),
         GoveeH6097MediaArtTransitionSwitch(coordinator, entry, name),
         *(
@@ -141,53 +139,6 @@ class GoveeH6097ConnectionModeSwitch(GoveeH6097Entity, SwitchEntity):
     async def _set_mode(self, mode: str) -> None:
         await self._coordinator.async_set_connection_mode(mode)
         new_options = {**self._entry.options, CONF_CONNECTION_MODE: mode}
-        self.hass.config_entries.async_update_entry(self._entry, options=new_options)
-        self.async_write_ha_state()
-
-
-class GoveeH6097MediaArtSyncSwitch(GoveeH6097Entity, SwitchEntity):
-    """Toggle automatic album-art dynamic scene syncing from the configured media player."""
-
-    _attr_icon = "mdi:music-box-multiple"
-
-    def __init__(
-        self,
-        coordinator: GoveeH6097Coordinator,
-        entry: ConfigEntry,
-        friendly_name: str,
-    ) -> None:
-        super().__init__(coordinator, entry, friendly_name)
-        self._attr_unique_id = f"{entry.data[CONF_MAC]}_media_art_sync"
-        self._attr_name = "Media art sync"
-
-    @property
-    def available(self) -> bool:
-        return True
-
-    @property
-    def is_on(self) -> bool:
-        return self._coordinator.media_art_sync_enabled
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        return {
-            "media_player": self._coordinator.media_player_entity_id,
-            "style": self._coordinator.media_art_style.value,
-            "speed": self._coordinator.media_art_speed,
-            "color_boost": self._coordinator.media_art_color_boost,
-            "transition": self._coordinator.media_art_transition,
-            "last_extracted_colors": self._coordinator.last_extracted_colors,
-        }
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._set_sync(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._set_sync(False)
-
-    async def _set_sync(self, enabled: bool) -> None:
-        await self._coordinator.async_set_media_art_sync(enabled)
-        new_options = {**self._entry.options, CONF_MEDIA_ART_SYNC: enabled}
         self.hass.config_entries.async_update_entry(self._entry, options=new_options)
         self.async_write_ha_state()
 
